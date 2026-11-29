@@ -1,13 +1,11 @@
-import { DEFAULT_SETTINGS, createDefaultTournament } from '../constants/sports';
-import { AppSettings, LotteryDraw, Player, TournamentConfig } from '../types/tournament';
+import { DEFAULT_TOURNAMENT_CONFIG } from '../constants/sports';
+import { LotteryDraw, TournamentConfig } from '../types/tournament';
 
 const KEYS = {
-  ACTIVE_TOURNAMENT: 'gsa_lottery_active_tournament_v1',
-  PLAYERS: 'gsa_lottery_players_v1',
-  TOURNAMENTS: 'gsa_lottery_tournaments_v1',
-  HISTORY: 'gsa_lottery_history_v1',
-  ACTIVE_DRAW: 'gsa_lottery_active_draw_v1',
-  SETTINGS: 'gsa_lottery_settings_v1',
+  CONFIG: 'gsa_simple_config_v2',
+  PLAYERS_TEXT: 'gsa_simple_players_text_v2',
+  LATEST_DRAW: 'gsa_simple_latest_draw_v2',
+  HISTORY: 'gsa_simple_history_v2',
 };
 
 function safeParse<T>(raw: string | null, fallback: T): T {
@@ -19,123 +17,66 @@ function safeParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
-export function loadSettings(): AppSettings {
-  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
-  const saved = safeParse<Partial<AppSettings>>(localStorage.getItem(KEYS.SETTINGS), {});
-  return { ...DEFAULT_SETTINGS, ...saved };
+export function loadConfig(): TournamentConfig {
+  if (typeof window === 'undefined') return DEFAULT_TOURNAMENT_CONFIG;
+  return {
+    ...DEFAULT_TOURNAMENT_CONFIG,
+    ...safeParse<Partial<TournamentConfig>>(localStorage.getItem(KEYS.CONFIG), {}),
+  };
 }
 
-export function saveSettings(settings: AppSettings): void {
-  localStorage.setItem(KEYS.SETTINGS, JSON.stringify(settings));
+export function saveConfig(config: TournamentConfig): void {
+  localStorage.setItem(KEYS.CONFIG, JSON.stringify(config));
 }
 
-export function loadActiveTournament(namingMode: 'numeric' | 'arena' = 'numeric'): TournamentConfig {
-  if (typeof window === 'undefined') return createDefaultTournament(namingMode);
-  const saved = safeParse<TournamentConfig | null>(localStorage.getItem(KEYS.ACTIVE_TOURNAMENT), null);
-  return saved ?? createDefaultTournament(namingMode);
+export function loadPlayersText(): string {
+  if (typeof window === 'undefined') return '';
+  return localStorage.getItem(KEYS.PLAYERS_TEXT) ?? '';
 }
 
-export function saveActiveTournament(tournament: TournamentConfig): void {
-  localStorage.setItem(KEYS.ACTIVE_TOURNAMENT, JSON.stringify(tournament));
+export function savePlayersText(text: string): void {
+  localStorage.setItem(KEYS.PLAYERS_TEXT, text);
 }
 
-export function loadPlayers(): Player[] {
-  if (typeof window === 'undefined') return [];
-  return safeParse<Player[]>(localStorage.getItem(KEYS.PLAYERS), []);
+export function loadLatestDraw(): LotteryDraw | null {
+  if (typeof window === 'undefined') return null;
+  return safeParse<LotteryDraw | null>(localStorage.getItem(KEYS.LATEST_DRAW), null);
 }
 
-export function savePlayers(players: Player[]): void {
-  localStorage.setItem(KEYS.PLAYERS, JSON.stringify(players));
+export function saveLatestDraw(draw: LotteryDraw | null): void {
+  if (!draw) {
+    localStorage.removeItem(KEYS.LATEST_DRAW);
+    return;
+  }
+  localStorage.setItem(KEYS.LATEST_DRAW, JSON.stringify(draw));
 }
 
-export function loadSavedTournaments(): TournamentConfig[] {
-  if (typeof window === 'undefined') return [];
-  return safeParse<TournamentConfig[]>(localStorage.getItem(KEYS.TOURNAMENTS), []);
-}
-
-export function saveTournamentsList(tournaments: TournamentConfig[]): void {
-  localStorage.setItem(KEYS.TOURNAMENTS, JSON.stringify(tournaments));
-}
-
-export function loadLotteryHistory(): LotteryDraw[] {
+export function loadDrawHistory(): LotteryDraw[] {
   if (typeof window === 'undefined') return [];
   return safeParse<LotteryDraw[]>(localStorage.getItem(KEYS.HISTORY), []);
 }
 
-export function saveLotteryHistory(history: LotteryDraw[]): void {
+export function saveDrawHistory(history: LotteryDraw[]): void {
   localStorage.setItem(KEYS.HISTORY, JSON.stringify(history));
 }
 
-export function loadActiveDraw(): LotteryDraw | null {
-  if (typeof window === 'undefined') return null;
-  return safeParse<LotteryDraw | null>(localStorage.getItem(KEYS.ACTIVE_DRAW), null);
-}
-
-export function saveActiveDraw(draw: LotteryDraw | null): void {
-  if (!draw) {
-    localStorage.removeItem(KEYS.ACTIVE_DRAW);
-    return;
-  }
-  localStorage.setItem(KEYS.ACTIVE_DRAW, JSON.stringify(draw));
-}
-
-export function exportFullBackupJson(): string {
-  const payload = {
-    app: 'Automatic Sports Lottery Generator',
-    host: 'Ghopkhali Sports Arena',
-    exportedAt: new Date().toISOString(),
-    activeTournament: loadActiveTournament(),
-    players: loadPlayers(),
-    savedTournaments: loadSavedTournaments(),
-    history: loadLotteryHistory(),
-    settings: loadSettings(),
-  };
-  return JSON.stringify(payload, null, 2);
-}
-
-export function clearAllLocalData(): void {
-  Object.values(KEYS).forEach((key) => localStorage.removeItem(key));
-}
-
-/**
- * Encodes a draw into a UTF-8 safe base64 URL hash payload so share links
- * can open directly in the same client-side application without a backend.
- */
 export function encodeDrawToShareHash(draw: LotteryDraw): string {
   const compact = {
     dc: draw.drawCode,
+    tn: draw.tournamentName,
+    sn: draw.sportName,
+    lt: draw.lotteryTitle,
+    df: draw.dateFormatted,
     ca: draw.createdAt,
-    t: {
-      n: draw.tournamentSnapshot.name,
-      sc: draw.tournamentSnapshot.sportCategory,
-      cs: draw.tournamentSnapshot.customSportName,
-      s: draw.tournamentSnapshot.season,
-      d: draw.tournamentSnapshot.date,
-      o: draw.tournamentSnapshot.organizer,
-      lt: draw.tournamentSnapshot.lotteryTitle,
-      tt: draw.tournamentSnapshot.totalTeams,
-      ppt: draw.tournamentSnapshot.playersPerTeam,
-      desc: draw.tournamentSnapshot.description,
-    },
-    tm: draw.teams.map((team) => ({
-      num: team.teamNumber,
-      n: team.name,
-      c: team.color,
-      l: team.logo,
-      cap: team.captainId,
-      p: team.players.map((p) => ({
-        id: p.id,
-        pc: p.playerCode,
-        n: p.name,
-        jn: p.jerseyNumber,
-      })),
+    tp: draw.totalPlayers,
+    ppt: draw.playersPerTeam,
+    tm: draw.teams.map((t) => ({
+      n: t.teamNumber,
+      nm: t.name,
+      rm: t.isRemainderTeam ? 1 : 0,
+      p: t.players.map((pl) => pl.name),
     })),
-    res: draw.reservePlayers.map((p) => ({
-      id: p.id,
-      pc: p.playerCode,
-      n: p.name,
-      jn: p.jerseyNumber,
-    })),
+    res: draw.reservePlayers.map((r) => r.name),
   };
 
   const json = JSON.stringify(compact);
@@ -158,65 +99,34 @@ export function decodeDrawFromShareHash(hashValue: string): LotteryDraw | null {
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
-    const json = new TextDecoder().decode(bytes);
-    const data = JSON.parse(json);
+    const data = JSON.parse(new TextDecoder().decode(bytes));
     if (!data || !Array.isArray(data.tm)) return null;
 
-    const now = new Date().toISOString();
-    const tournamentSnapshot: TournamentConfig = {
-      id: `shared_${Date.now().toString(36)}`,
-      name: data.t.n || 'Shared Tournament',
-      sportCategory: data.t.sc || 'Football',
-      customSportName: data.t.cs || '',
-      season: data.t.s || '',
-      date: data.t.d || '',
-      organizer: data.t.o || 'Ghopkhali Sports Arena',
-      lotteryTitle: data.t.lt || 'Official Team Allocation Draw',
-      totalTeams: data.t.tt || data.tm.length,
-      playersPerTeam: data.t.ppt || 5,
-      teamNames: data.tm.map((x: { n: string }) => x.n),
-      description: data.t.desc || '',
-      extraStrategy: 'reserve',
-      createdAt: data.ca || now,
-      updatedAt: now,
-    };
-
     return {
-      id: `shared_draw_${Date.now().toString(36)}`,
+      id: `shared_${Date.now().toString(36)}`,
       drawCode: data.dc || 'SHARED',
-      tournamentId: tournamentSnapshot.id,
-      tournamentSnapshot,
+      tournamentName: data.tn || 'GSA Tournament',
+      sportName: data.sn || 'Football',
+      lotteryTitle: data.lt || '',
+      dateFormatted: data.df || new Date().toLocaleDateString(),
+      createdAt: data.ca || new Date().toISOString(),
+      totalPlayers: data.tp || 0,
+      playersPerTeam: data.ppt || 2,
+      totalTeams: data.tm.length,
       teams: data.tm.map((t: any, idx: number) => ({
-        id: `team_shared_${idx + 1}`,
-        teamNumber: t.num || idx + 1,
-        name: t.n,
-        color: t.c,
-        logo: t.l || 'shield',
-        captainId: t.cap || null,
-        tournamentName: tournamentSnapshot.name,
-        revealed: true,
-        players: (t.p || []).map((p: any) => ({
-          id: p.id,
-          playerCode: p.pc,
-          name: p.n,
-          jerseyNumber: p.jn || '',
-          excluded: false,
-          createdAt: now,
+        id: `team_${t.n || idx + 1}`,
+        teamNumber: t.n || idx + 1,
+        name: t.nm || `TEAM ${String(idx + 1).padStart(2, '0')}`,
+        isRemainderTeam: Boolean(t.rm),
+        players: (t.p || []).map((name: string, pIdx: number) => ({
+          id: `sp_${idx}_${pIdx}`,
+          name,
         })),
       })),
-      reservePlayers: (data.res || []).map((p: any) => ({
-        id: p.id,
-        playerCode: p.pc,
-        name: p.n,
-        jerseyNumber: p.jn || '',
-        excluded: false,
-        createdAt: now,
+      reservePlayers: (data.res || []).map((name: string, idx: number) => ({
+        id: `sr_${idx}`,
+        name,
       })),
-      excludedPlayers: [],
-      unassignedPlayers: [],
-      locked: true,
-      createdAt: data.ca || now,
-      updatedAt: now,
     };
   } catch {
     return null;

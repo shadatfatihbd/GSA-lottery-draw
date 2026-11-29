@@ -1,38 +1,39 @@
-import { getDisplaySportName } from '../constants/sports';
 import { LotteryDraw } from '../types/tournament';
 import { encodeDrawToShareHash } from './storage';
 
 export function formatDrawShareText(draw: LotteryDraw): string {
-  const snap = draw.tournamentSnapshot;
-  const sport = getDisplaySportName(snap);
-
   const lines: string[] = [
-    `*${snap.name.toUpperCase()}*`,
-    `${snap.lotteryTitle}`,
-    `Sport: ${sport} | Season: ${snap.season || 'Current'} | Date: ${snap.date}`,
-    `Host: ${snap.organizer || 'Ghopkhali Sports Arena'}`,
+    `TOURNAMENT: ${draw.tournamentName.toUpperCase()}`,
+    ...(draw.lotteryTitle ? [draw.lotteryTitle] : []),
+    `Sport: ${draw.sportName}`,
+    `Date: ${draw.dateFormatted}`,
+    `Total Players: ${draw.totalPlayers} | Team Size: ${draw.playersPerTeam} | Total Teams: ${draw.totalTeams}`,
     `Draw Ref: ${draw.drawCode}`,
+    '',
+    '━━━━━━━━━━━━━━━━━━━━',
     '',
   ];
 
   draw.teams.forEach((team) => {
-    lines.push(`*TEAM ${String(team.teamNumber).padStart(2, '0')} — ${team.name}* (${team.players.length})`);
-    team.players.forEach((p, idx) => {
-      const capTag = p.id === team.captainId ? ' [CAPTAIN]' : '';
-      const jerseyTag = p.jerseyNumber ? ` (#${p.jerseyNumber})` : '';
-      lines.push(`  ${idx + 1}. ${p.name}${jerseyTag}${capTag}`);
+    lines.push(team.name);
+    team.players.forEach((player) => {
+      lines.push(player.name);
     });
+    lines.push('');
+    lines.push('━━━━━━━━━━━━━━━━━━━━');
     lines.push('');
   });
 
   if (draw.reservePlayers.length > 0) {
-    lines.push(`*Reserve Players (${draw.reservePlayers.length}):*`);
-    lines.push(draw.reservePlayers.map((p, i) => `${i + 1}. ${p.name}`).join(', '));
+    lines.push(`RESERVE PLAYERS (${draw.reservePlayers.length})`);
+    draw.reservePlayers.forEach((p, idx) => {
+      lines.push(`${idx + 1}. ${p.name}`);
+    });
     lines.push('');
   }
 
   lines.push('Hosted by Ghopkhali Sports Arena');
-  lines.push('Website Developer: Shadat Fatih');
+  lines.push('Website Design by Shadat Fatih');
   return lines.join('\n');
 }
 
@@ -46,17 +47,6 @@ export function buildShareableDrawUrl(draw: LotteryDraw): string {
 export function getWhatsAppShareUrl(draw: LotteryDraw): string {
   const text = encodeURIComponent(formatDrawShareText(draw));
   return `https://wa.me/?text=${text}`;
-}
-
-export function getTelegramShareUrl(draw: LotteryDraw): string {
-  const text = encodeURIComponent(formatDrawShareText(draw));
-  const shareUrl = encodeURIComponent(buildShareableDrawUrl(draw));
-  return `https://t.me/share/url?url=${shareUrl}&text=${text}`;
-}
-
-export function getFacebookShareUrl(draw: LotteryDraw): string {
-  const shareUrl = encodeURIComponent(buildShareableDrawUrl(draw));
-  return `https://www.facebook.com/sharer/sharer.php?u=${shareUrl}`;
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -82,7 +72,7 @@ export async function triggerNativeShare(draw: LotteryDraw): Promise<boolean> {
   }
   try {
     await navigator.share({
-      title: `${draw.tournamentSnapshot.name} — Team Draw`,
+      title: `${draw.tournamentName} — Team Lottery Results`,
       text: formatDrawShareText(draw),
       url: buildShareableDrawUrl(draw),
     });

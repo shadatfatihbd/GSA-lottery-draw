@@ -1,14 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { getDisplaySportName } from '../constants/sports';
 import { LotteryDraw } from '../types/tournament';
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return [212, 175, 55];
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-}
 
 export function exportDrawToPdf(draw: LotteryDraw): void {
   const doc = new jsPDF({
@@ -25,77 +16,74 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
   const footerHeight = 16;
   const maxContentY = pageHeight - footerHeight - 6;
 
-  const snap = draw.tournamentSnapshot;
-  const sportName = getDisplaySportName(snap);
-  const totalAssigned = draw.teams.reduce((sum, t) => sum + t.players.length, 0);
-
-  const drawPageChrome = (isContinuation: boolean) => {
-    // Crisp dark navy/obsidian top header banner
+  const drawHeader = (isContinuation: boolean) => {
     doc.setFillColor(8, 13, 23);
     doc.rect(0, 0, pageWidth, isContinuation ? 22 : 42, 'F');
 
-    // Gold accent line at bottom of header
     doc.setDrawColor(212, 175, 55);
-    doc.setLineWidth(0.7);
+    doc.setLineWidth(0.75);
     doc.line(0, isContinuation ? 22 : 42, pageWidth, isContinuation ? 22 : 42);
 
     if (isContinuation) {
       doc.setTextColor(212, 175, 55);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      doc.text((snap.organizer || 'GHOPKHALI SPORTS ARENA').toUpperCase(), margin, 9);
+      doc.text('GHOPKHALI SPORTS ARENA', margin, 9);
 
-      doc.setTextColor(248, 250, 252);
-      doc.setFontSize(12);
-      doc.text(snap.name, margin, 16);
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(11.5);
+      doc.text(draw.tournamentName, margin, 16);
 
       doc.setTextColor(148, 163, 184);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
-      doc.text(`${sportName}  |  Draw ID: ${draw.drawCode}`, pageWidth - margin, 16, { align: 'right' });
+      doc.text(`${draw.sportName}  |  Ref: ${draw.drawCode}`, pageWidth - margin, 16, {
+        align: 'right',
+      });
     } else {
       doc.setTextColor(212, 175, 55);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
-      doc.text((snap.organizer || 'GHOPKHALI SPORTS ARENA').toUpperCase(), margin, 11);
+      doc.text('GHOPKHALI SPORTS ARENA  ·  OFFICIAL LOTTERY RESULTS', margin, 11);
 
       doc.setTextColor(148, 163, 184);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
-      doc.text(`DRAW REF: ${draw.drawCode}`, pageWidth - margin, 11, { align: 'right' });
+      doc.text(`REF: ${draw.drawCode}`, pageWidth - margin, 11, { align: 'right' });
 
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(18);
-      const titleLines = doc.splitTextToSize(snap.name, contentWidth - 10);
-      doc.text(titleLines[0] || snap.name, margin, 21);
+      const titleLine = doc.splitTextToSize(draw.tournamentName.toUpperCase(), contentWidth - 10)[0];
+      doc.text(titleLine || draw.tournamentName.toUpperCase(), margin, 21.5);
 
       doc.setTextColor(203, 213, 225);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(10);
-      doc.text(snap.lotteryTitle || 'Official Team Allocation Draw', margin, 28.5);
+      doc.text(draw.lotteryTitle || 'Automatic Sports Team Allocation Draw', margin, 29);
 
       doc.setTextColor(148, 163, 184);
       doc.setFontSize(8.5);
-      const metaLine = `Sport: ${sportName}   |   Season: ${snap.season || 'Current'}   |   Date: ${snap.date || new Date(draw.createdAt).toLocaleDateString()}   |   Organizer: ${snap.organizer || 'Ghopkhali Sports Arena'}`;
-      doc.text(metaLine, margin, 36);
+      const meta = `Sport: ${draw.sportName}   |   Date: ${draw.dateFormatted}   |   Total Players: ${draw.totalPlayers}   |   Team Size: ${draw.playersPerTeam}   |   Total Teams: ${draw.totalTeams}`;
+      doc.text(meta, margin, 36.5);
     }
   };
 
-  drawPageChrome(false);
+  drawHeader(false);
 
-  // Summary bar
   let cursorY = 48;
+
+  // Summary strip
   doc.setFillColor(244, 246, 249);
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.35);
   doc.rect(margin, cursorY, contentWidth, 13, 'FD');
 
   const summaryCols = [
-    { label: 'TOTAL TEAMS', value: String(draw.teams.length) },
-    { label: 'PLAYERS / TEAM', value: String(snap.playersPerTeam) },
-    { label: 'ASSIGNED PLAYERS', value: String(totalAssigned) },
-    { label: 'RESERVE POOL', value: String(draw.reservePlayers.length) },
+    { label: 'SPORT', value: draw.sportName },
+    { label: 'TOTAL PLAYERS', value: String(draw.totalPlayers) },
+    { label: 'TEAM SIZE', value: `${draw.playersPerTeam} / Team` },
+    { label: 'TOTAL TEAMS', value: String(draw.totalTeams) },
   ];
   const colW = contentWidth / summaryCols.length;
   summaryCols.forEach((col, i) => {
@@ -107,8 +95,8 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
 
     doc.setTextColor(15, 23, 42);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.text(col.value, x, cursorY + 10.2);
+    doc.setFontSize(9.5);
+    doc.text(doc.splitTextToSize(col.value, colW - 8)[0] || col.value, x, cursorY + 10.2);
 
     if (i > 0) {
       doc.setDrawColor(203, 213, 225);
@@ -118,130 +106,93 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
 
   cursorY += 19;
 
-  // 2-Column Team Card Grid with dynamic heights & zero card overlap
+  // 2-Column Team Cards with exact pagination & zero overlap
   const gap = 6;
   const cardWidth = (contentWidth - gap) / 2;
-  const cardHeaderH = 12;
+  const cardHeaderH = 11;
   const rowH = 6.2;
   const cardBottomPad = 4;
 
-  const calculateCardHeight = (playerCount: number) => {
-    const rows = Math.max(1, playerCount);
-    return cardHeaderH + 4 + rows * rowH + cardBottomPad;
-  };
+  const getCardHeight = (playerCount: number) =>
+    cardHeaderH + 4.5 + Math.max(1, playerCount) * rowH + cardBottomPad;
 
   for (let i = 0; i < draw.teams.length; i += 2) {
     const leftTeam = draw.teams[i];
     const rightTeam = draw.teams[i + 1];
 
-    const leftH = calculateCardHeight(leftTeam.players.length);
-    const rightH = rightTeam ? calculateCardHeight(rightTeam.players.length) : 0;
+    const leftH = getCardHeight(leftTeam.players.length);
+    const rightH = rightTeam ? getCardHeight(rightTeam.players.length) : 0;
     const rowBlockHeight = Math.max(leftH, rightH);
 
     if (cursorY + rowBlockHeight > maxContentY) {
       doc.addPage();
-      drawPageChrome(true);
+      drawHeader(true);
       cursorY = 28;
     }
 
     const pair = rightTeam ? [leftTeam, rightTeam] : [leftTeam];
-    pair.forEach((team, colIndex) => {
-      const x = margin + colIndex * (cardWidth + gap);
+    pair.forEach((team, colIdx) => {
+      const x = margin + colIdx * (cardWidth + gap);
       const y = cursorY;
-      const h = rowBlockHeight;
 
-      // Card outer border
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.35);
-      doc.rect(x, y, cardWidth, h, 'FD');
+      doc.rect(x, y, cardWidth, rowBlockHeight, 'FD');
 
-      // Dark header strip
       doc.setFillColor(12, 19, 34);
       doc.rect(x, y, cardWidth, cardHeaderH, 'F');
 
-      // Team color swatch bar at top edge of card
-      const [r, g, b] = hexToRgb(team.color.hex);
-      doc.setFillColor(r, g, b);
-      doc.rect(x, y, cardWidth, 1.8, 'F');
+      doc.setFillColor(212, 175, 55);
+      doc.rect(x, y, cardWidth, 1.6, 'F');
 
-      // Team number & name
       doc.setTextColor(212, 175, 55);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.text(`TEAM ${String(team.teamNumber).padStart(2, '0')}`, x + 4, y + 6.2);
-
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10.5);
-      const maxNameWidth = cardWidth - 26;
-      const truncatedName = doc.splitTextToSize(team.name, maxNameWidth)[0] || team.name;
-      doc.text(truncatedName, x + 4, y + 10.3);
+      doc.setFontSize(10);
+      doc.text(team.name, x + 4, y + 7.8);
 
       doc.setTextColor(148, 163, 184);
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.text(`${team.players.length} Players`, x + cardWidth - 4, y + 10.1, { align: 'right' });
+      doc.setFontSize(7.8);
+      doc.text(
+        `${team.players.length} Player${team.players.length === 1 ? '' : 's'}`,
+        x + cardWidth - 4,
+        y + 7.8,
+        { align: 'right' }
+      );
 
-      // Players list
-      let py = y + cardHeaderH + 5.5;
-      if (team.players.length === 0) {
-        doc.setTextColor(148, 163, 184);
-        doc.setFont('helvetica', 'italic');
-        doc.setFontSize(8.5);
-        doc.text('No players assigned', x + 4, py);
-      } else {
-        team.players.forEach((player, pIdx) => {
-          const isCaptain = player.id === team.captainId;
+      let py = y + cardHeaderH + 5.6;
+      team.players.forEach((player, pIdx) => {
+        if (pIdx % 2 === 1) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(x + 1, py - 4, cardWidth - 2, rowH, 'F');
+        }
 
-          if (pIdx % 2 === 1) {
-            doc.setFillColor(248, 250, 252);
-            doc.rect(x + 1, py - 4, cardWidth - 2, rowH, 'F');
-          }
+        doc.setTextColor(100, 116, 139);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.text(String(pIdx + 1).padStart(2, '0'), x + 4, py);
 
-          doc.setTextColor(100, 116, 139);
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8);
-          doc.text(String(pIdx + 1).padStart(2, '0'), x + 4, py);
+        doc.setTextColor(15, 23, 42);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.2);
+        const safeName = doc.splitTextToSize(player.name, cardWidth - 16)[0] || player.name;
+        doc.text(safeName, x + 12, py);
 
-          doc.setTextColor(15, 23, 42);
-          doc.setFont('helvetica', isCaptain ? 'bold' : 'normal');
-          doc.setFontSize(9);
-          const nameAllowance = cardWidth - 36;
-          const safeName = doc.splitTextToSize(player.name, nameAllowance)[0] || player.name;
-          doc.text(safeName, x + 11, py);
-
-          // Right metadata: Jersey # and Captain tag
-          const metaParts: string[] = [];
-          if (player.jerseyNumber) metaParts.push(`#${player.jerseyNumber}`);
-          if (isCaptain) metaParts.push('CAPTAIN');
-
-          if (metaParts.length > 0) {
-            doc.setFont('helvetica', 'bold');
-            doc.setFontSize(7.2);
-            if (isCaptain) {
-              doc.setTextColor(161, 118, 10);
-            } else {
-              doc.setTextColor(100, 116, 139);
-            }
-            doc.text(metaParts.join('  '), x + cardWidth - 4, py, { align: 'right' });
-          }
-
-          py += rowH;
-        });
-      }
+        py += rowH;
+      });
     });
 
     cursorY += rowBlockHeight + gap;
   }
 
-  // Reserve & Excluded sections if present
-  const drawSupplementaryList = (title: string, list: typeof draw.reservePlayers) => {
-    if (list.length === 0) return;
-    const neededH = 14 + Math.ceil(list.length / 3) * 6;
-    if (cursorY + Math.min(neededH, 40) > maxContentY) {
+  // Reserve players section if present
+  if (draw.reservePlayers.length > 0) {
+    const rows = Math.ceil(draw.reservePlayers.length / 3);
+    const blockH = 14 + rows * 6;
+    if (cursorY + Math.min(blockH, 35) > maxContentY) {
       doc.addPage();
-      drawPageChrome(true);
+      drawHeader(true);
       cursorY = 28;
     }
 
@@ -252,44 +203,36 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
     doc.setTextColor(15, 23, 42);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
-    doc.text(`${title} (${list.length})`, margin + 4, cursorY + 5.3);
+    doc.text(`RESERVE PLAYERS (${draw.reservePlayers.length})`, margin + 4, cursorY + 5.3);
     cursorY += 12;
 
     const colSpan = contentWidth / 3;
-    list.forEach((p, idx) => {
+    draw.reservePlayers.forEach((p, idx) => {
       const col = idx % 3;
       if (col === 0 && cursorY + 6 > maxContentY) {
         doc.addPage();
-        drawPageChrome(true);
+        drawHeader(true);
         cursorY = 28;
       }
       const px = margin + col * colSpan + 3;
-      doc.setTextColor(51, 65, 85);
+      doc.setTextColor(30, 41, 59);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
-      const label = `${idx + 1}. ${p.name}${p.jerseyNumber ? ` (#${p.jerseyNumber})` : ''}`;
+      const label = `${idx + 1}. ${p.name}`;
       doc.text(doc.splitTextToSize(label, colSpan - 6)[0] || label, px, cursorY);
-
-      if (col === 2 || idx === list.length - 1) {
-        cursorY += 5.5;
+      if (col === 2 || idx === draw.reservePlayers.length - 1) {
+        cursorY += 5.8;
       }
     });
-    cursorY += 4;
-  };
+  }
 
-  drawSupplementaryList('RESERVE PLAYERS', draw.reservePlayers);
-  drawSupplementaryList('EXCLUDED / UNASSIGNED PLAYERS', [
-    ...draw.excludedPlayers,
-    ...draw.unassignedPlayers,
-  ]);
-
-  // Mandatory official footer on every page
+  // Footer on every page
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     const fy = pageHeight - 14;
     doc.setDrawColor(212, 175, 55);
-    doc.setLineWidth(0.4);
+    doc.setLineWidth(0.45);
     doc.line(margin, fy - 2, pageWidth - margin, fy - 2);
 
     doc.setTextColor(15, 23, 42);
@@ -306,9 +249,9 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
     doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, fy + 2.5, { align: 'right' });
   }
 
-  const safeSlug = snap.name
+  const safeSlug = draw.tournamentName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  doc.save(`${safeSlug || 'sports-lottery'}-${draw.drawCode}.pdf`);
+  doc.save(`${safeSlug || 'lottery-results'}-${draw.drawCode}.pdf`);
 }
