@@ -1,3 +1,5 @@
+import { resolvePublicAssetPath } from '../utils/router';
+
 export function Footer() {
   return (
     <footer className="mt-auto border-t border-white/[0.07] bg-white/[0.015] backdrop-blur-xl px-3 sm:px-6 py-5 sm:py-6">
@@ -5,7 +7,7 @@ export function Footer() {
         <div className="flex items-center gap-3 min-w-0">
           <span className="w-10 h-9 rounded-xl bg-white p-0.5 border border-[#D4AF37]/45 flex items-center justify-center shrink-0 overflow-hidden">
             <img
-              src="/assets/aistudio/file_000000005f0481faa61dace43004da16_72f569ec.png"
+              src={resolvePublicAssetPath('/assets/aistudio/file_000000005f0481faa61dace43004da16_72f569ec.png')}
               alt="ECC LD Tournament Logo"
               className="w-full h-full object-contain"
             />

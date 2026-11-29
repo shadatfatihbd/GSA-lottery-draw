@@ -21,6 +21,7 @@ import { LotteryBuilder } from './components/LotteryBuilder';
 import { LotteryDrawStage } from './components/LotteryDrawStage';
 import { LotteryResults } from './components/LotteryResults';
 import { MatchScheduleView } from './components/MatchScheduleView';
+import { NotFoundView } from './components/NotFoundView';
 import { PointsTableView } from './components/PointsTableView';
 import { TournamentResultsView } from './components/TournamentResultsView';
 import { DEFAULT_BOARD_MEMBERS } from './constants/boardMembers';
@@ -60,16 +61,41 @@ import {
   recalculateKnockoutProgression,
 } from './utils/fixtureEngine';
 import { parsePlayerLines, runAutomaticLottery } from './utils/lotteryEngine';
+import {
+  AdminRouteTarget,
+  getPathForSection,
+  HomeScrollTarget,
+  ParsedRoute,
+  parseRoute,
+  pushAppUrl,
+} from './utils/router';
 import { decodeDrawFromShareHash } from './utils/storage';
 import { createDefaultWorkspace } from './utils/tournamentStorage';
 
 export default function App() {
+  const [initialRoute] = useState<ParsedRoute>(() => parseRoute());
+  const [notFoundPath, setNotFoundPath] = useState<string | null>(() =>
+    initialRoute.kind === 'not_found' ? initialRoute.pathname : null
+  );
+  const [homeScrollTarget, setHomeScrollTarget] = useState<HomeScrollTarget | null>(() =>
+    initialRoute.kind === 'section' ? initialRoute.scrollTarget ?? null : null
+  );
+  const [highlightedMatchCode, setHighlightedMatchCode] = useState<string | null>(() =>
+    initialRoute.kind === 'section' ? initialRoute.matchCode ?? null : null
+  );
+
   const [config, setConfig] = useState<TournamentConfig>(DEFAULT_TOURNAMENT_CONFIG);
   const [playersText, setPlayersText] = useState<string>('');
   const [currentDraw, setCurrentDraw] = useState<LotteryDraw | null>(null);
   const [history, setHistory] = useState<LotteryDraw[]>([]);
-  const [activeView, setActiveView] = useState<'builder' | 'results'>('builder');
-  const [activeSection, setActiveSection] = useState<AppSection>('home');
+  const [activeView, setActiveView] = useState<'builder' | 'results'>(() =>
+    initialRoute.kind === 'section' && initialRoute.lotteryView
+      ? initialRoute.lotteryView
+      : 'builder'
+  );
+  const [activeSection, setActiveSection] = useState<AppSection>(() =>
+    initialRoute.kind === 'section' ? initialRoute.section : 'home'
+  );
   const [isDrawing, setIsDrawing] = useState(false);
   const [pendingDraw, setPendingDraw] = useState<LotteryDraw | null>(null);
   const [revealAnimate, setRevealAnimate] = useState(false);
@@ -89,11 +115,21 @@ export default function App() {
 
   // Backend Session (in-memory only), Loading & Sync Status
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginModalOpen, setLoginModalOpen] = useState<boolean>(() =>
+    initialRoute.kind === 'section' && Boolean(initialRoute.adminModal)
+  );
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'tournament' | 'board'>('tournament');
+  const [settingsTab, setSettingsTab] = useState<'tournament' | 'board'>(() =>
+    initialRoute.kind === 'section' && initialRoute.adminModal === 'board'
+      ? 'board'
+      : 'tournament'
+  );
   const [focusBoardSlot, setFocusBoardSlot] = useState<number | null>(null);
-  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(() =>
+    initialRoute.kind === 'section' && initialRoute.adminModal
+      ? 'Administrator sign-in is required to access admin controls.'
+      : null
+  );
   const [isLoadingCloud, setIsLoadingCloud] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
@@ -104,6 +140,57 @@ export default function App() {
   const isAdmin = Boolean(adminSession?.token);
   const playersDebounceRef = useRef<number | null>(null);
   const settingsDebounceRef = useRef<number | null>(null);
+  const pendingAdminRouteRef = useRef<AdminRouteTarget | null>(
+    initialRoute.kind === 'section' ? initialRoute.adminModal ?? null : null
+  );
+
+  const navigateToSection = useCallback(
+    (
+      sec: AppSection,
+      options?: {
+        lotteryView?: 'builder' | 'results';
+        scrollTarget?: HomeScrollTarget;
+        matchCode?: string | null;
+        replace?: boolean;
+        skipScrollTop?: boolean;
+      }
+    ) => {
+      setNotFoundPath(null);
+      setActiveSection(sec);
+      const nextLotteryView =
+        options?.lotteryView ?? (sec === 'lottery' ? activeView : undefined);
+      if (options?.lotteryView) {
+        setActiveView(options.lotteryView);
+      }
+      setHomeScrollTarget(sec === 'home' ? options?.scrollTarget ?? 'top' : null);
+      setHighlightedMatchCode(
+        sec === 'match_schedule' ? options?.matchCode ?? null : null
+      );
+
+      const targetPath = getPathForSection(sec, {
+        lotteryView: nextLotteryView,
+        scrollTarget: options?.scrollTarget,
+        matchCode: options?.matchCode || undefined,
+      });
+      pushAppUrl(targetPath, Boolean(options?.replace));
+
+      const scrollingToHomeAnchor =
+        sec === 'home' && options?.scrollTarget && options.scrollTarget !== 'top';
+      if (!options?.skipScrollTop && !scrollingToHomeAnchor) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [activeView]
+  );
+
+  const selectLotterySubView = useCallback((view: 'builder' | 'results') => {
+    setJustCompletedDraw(false);
+    setRevealAnimate(false);
+    setNotFoundPath(null);
+    setActiveView(view);
+    setActiveSection('lottery');
+    pushAppUrl(getPathForSection('lottery', { lotteryView: view }));
+  }, []);
 
   const tournamentProgress = useMemo(
     () => computeTournamentProgress(workspace),
@@ -137,7 +224,14 @@ export default function App() {
 
       if (!window.location.hash.startsWith('#draw=')) {
         setCurrentDraw(hydrated.currentDraw);
-        if (hydrated.currentDraw) {
+        // Preserve explicit URL route view; only auto-display results on /tournament/lottery/results
+        const currentRoute = parseRoute();
+        if (
+          hydrated.currentDraw &&
+          currentRoute.kind === 'section' &&
+          currentRoute.section === 'lottery' &&
+          currentRoute.lotteryView === 'results'
+        ) {
           setActiveView('results');
         }
       }
@@ -156,12 +250,61 @@ export default function App() {
     void loadFromBackend();
   }, [loadFromBackend]);
 
+  // Browser Back / Forward navigation sync
+  useEffect(() => {
+    const handlePopState = () => {
+      if (window.location.hash.startsWith('#draw=')) {
+        return;
+      }
+      const parsed = parseRoute();
+      if (parsed.kind === 'not_found') {
+        setNotFoundPath(parsed.pathname);
+        setSettingsModalOpen(false);
+        setLoginModalOpen(false);
+        return;
+      }
+      setNotFoundPath(null);
+      setActiveSection(parsed.section);
+      if (parsed.lotteryView) {
+        setActiveView(parsed.lotteryView);
+      }
+      setHomeScrollTarget(parsed.scrollTarget ?? null);
+      setHighlightedMatchCode(parsed.matchCode ?? null);
+
+      if (parsed.adminModal) {
+        pendingAdminRouteRef.current = parsed.adminModal;
+        if (isAdmin) {
+          if (parsed.adminModal === 'settings') {
+            setSettingsTab('tournament');
+            setFocusBoardSlot(null);
+            setSettingsModalOpen(true);
+          } else if (parsed.adminModal === 'board') {
+            setSettingsTab('board');
+            setFocusBoardSlot(1);
+            setSettingsModalOpen(true);
+          }
+        } else {
+          setSettingsModalOpen(false);
+          setSessionNotice('Administrator sign-in is required to access admin controls.');
+          setLoginModalOpen(true);
+        }
+      } else {
+        pendingAdminRouteRef.current = null;
+        setSettingsModalOpen(false);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isAdmin]);
+
   // Open shared URL hash draw (#draw=...) directly on Lottery Results page
   useEffect(() => {
     const checkHash = () => {
       if (window.location.hash.startsWith('#draw=')) {
         const decoded = decodeDrawFromShareHash(window.location.hash);
         if (decoded) {
+          setNotFoundPath(null);
           setCurrentDraw(decoded);
           setRevealAnimate(false);
           setJustCompletedDraw(false);
@@ -234,6 +377,21 @@ export default function App() {
     setSyncError(null);
     setLoginModalOpen(false);
     flashSyncStatus(`Signed in as ${session.username}`);
+
+    const pendingAdmin = pendingAdminRouteRef.current;
+    pendingAdminRouteRef.current = null;
+    if (pendingAdmin === 'settings') {
+      setSettingsTab('tournament');
+      setFocusBoardSlot(null);
+      setSettingsModalOpen(true);
+    } else if (pendingAdmin === 'board') {
+      setSettingsTab('board');
+      setFocusBoardSlot(1);
+      setSettingsModalOpen(true);
+    } else if (pendingAdmin === 'login') {
+      pushAppUrl(getPathForSection(activeSection, { lotteryView: activeView }), true);
+    }
+
     await loadFromBackend();
   };
 
@@ -284,8 +442,10 @@ export default function App() {
       setIsDrawing(false);
       setRevealAnimate(animateTeams);
       setJustCompletedDraw(true);
+      setNotFoundPath(null);
       setActiveView('results');
       setActiveSection('lottery');
+      pushAppUrl(getPathForSection('lottery', { lotteryView: 'results' }));
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
       if (adminSession?.token) {
@@ -398,8 +558,7 @@ export default function App() {
     };
 
     setWorkspace(nextWorkspace);
-    setActiveSection('fixture_generator');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateToSection('fixture_generator');
 
     void runAdminMutation(async (token) => {
       await Promise.all([
@@ -516,8 +675,7 @@ export default function App() {
     };
 
     setWorkspace(nextWorkspace);
-    setActiveSection('knockout_stage');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateToSection('knockout_stage');
 
     void runAdminMutation(async (token) => {
       await Promise.all([
@@ -655,7 +813,7 @@ export default function App() {
     );
   };
 
-  const isHome = activeSection === 'home';
+  const isHome = !notFoundPath && activeSection === 'home';
 
   return (
     <div
@@ -673,7 +831,22 @@ export default function App() {
             }
       }
     >
-      {isHome ? (
+      {notFoundPath ? (
+        <NotFoundView
+          pathname={notFoundPath}
+          onGoHome={() => navigateToSection('home', { scrollTarget: 'top' })}
+          onGoTournament={() =>
+            navigateToSection('lottery', { lotteryView: 'builder' })
+          }
+          onGoBack={() => {
+            if (window.history.length > 1) {
+              window.history.back();
+            } else {
+              navigateToSection('home', { scrollTarget: 'top' });
+            }
+          }}
+        />
+      ) : isHome ? (
         <>
           {(syncStatusLabel || syncError) && (
             <div className="fixed bottom-4 right-4 z-40 max-w-sm">
@@ -703,9 +876,15 @@ export default function App() {
             adminUsername={adminSession?.username}
             isLoadingCloud={isLoadingCloud}
             cloudError={cloudError}
+            initialScrollTarget={homeScrollTarget}
+            onSelectHomeTarget={(target) => {
+              setHomeScrollTarget(target);
+              pushAppUrl(getPathForSection('home', { scrollTarget: target }));
+            }}
             onNavigateSection={(sec) => {
-              setActiveSection(sec);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              navigateToSection(sec, {
+                lotteryView: sec === 'lottery' ? activeView : undefined,
+              });
             }}
             onRefreshCloud={() => void loadFromBackend()}
             onOpenAdminLogin={() => {
@@ -716,11 +895,13 @@ export default function App() {
               setSettingsTab('board');
               setFocusBoardSlot(focusSlot ?? 1);
               setSettingsModalOpen(true);
+              pushAppUrl('/admin/board');
             }}
             onOpenAdminSettings={() => {
               setSettingsTab('tournament');
               setFocusBoardSlot(null);
               setSettingsModalOpen(true);
+              pushAppUrl('/admin/settings');
             }}
             onLogout={() => void handleLogout()}
           />
@@ -741,13 +922,12 @@ export default function App() {
         isLoadingCloud={isLoadingCloud}
         isSyncing={isSyncing}
         onSelectSection={(sec) => {
-          setActiveSection(sec);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          navigateToSection(sec, {
+            lotteryView: sec === 'lottery' ? activeView : undefined,
+          });
         }}
         onSelectLotteryView={(view) => {
-          setJustCompletedDraw(false);
-          setRevealAnimate(false);
-          setActiveView(view);
+          selectLotterySubView(view);
         }}
         onOpenHistory={() => setHistoryModalOpen(true)}
         onRefreshCloud={() => void loadFromBackend()}
@@ -759,6 +939,7 @@ export default function App() {
           setSettingsTab('tournament');
           setFocusBoardSlot(null);
           setSettingsModalOpen(true);
+          pushAppUrl('/admin/settings');
         }}
         onLogout={() => void handleLogout()}
       />
@@ -809,7 +990,7 @@ export default function App() {
         {pinnedAnnouncement && activeSection !== 'announcements' && (
           <button
             type="button"
-            onClick={() => setActiveSection('announcements')}
+            onClick={() => navigateToSection('announcements')}
             className="w-full text-left apple-glass-gold rounded-2xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[#D4AF37]/50 transition-colors"
           >
             <div className="flex items-center gap-2.5 min-w-0">
@@ -875,10 +1056,9 @@ export default function App() {
                     onChangePlayersText={handleChangePlayersText}
                     onRunLottery={executeDraw}
                     onSelectSection={(sec) => {
-                      setActiveSection(sec);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      navigateToSection(sec);
                     }}
-                    onViewPublishedResults={() => setActiveView('results')}
+                    onViewPublishedResults={() => selectLotterySubView('results')}
                     onRequestAdminLogin={() => {
                       setSessionNotice(null);
                       setLoginModalOpen(true);
@@ -894,8 +1074,7 @@ export default function App() {
                       justCompleted={justCompletedDraw}
                       onRedraw={handleRedraw}
                       onBackToSetup={() => {
-                        setJustCompletedDraw(false);
-                        setActiveView('builder');
+                        selectLotterySubView('builder');
                       }}
                     />
 
@@ -932,10 +1111,9 @@ export default function App() {
                     onChangePlayersText={handleChangePlayersText}
                     onRunLottery={executeDraw}
                     onSelectSection={(sec) => {
-                      setActiveSection(sec);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      navigateToSection(sec);
                     }}
-                    onViewPublishedResults={() => setActiveView('results')}
+                    onViewPublishedResults={() => selectLotterySubView('results')}
                     onRequestAdminLogin={() => {
                       setSessionNotice(null);
                       setLoginModalOpen(true);
@@ -978,8 +1156,7 @@ export default function App() {
                       updatedAt: new Date().toISOString(),
                     };
                     setWorkspace(nextWorkspace);
-                    setActiveSection(payload.targetSection);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    navigateToSection(payload.targetSection);
 
                     void runAdminMutation(async (token) => {
                       await Promise.all([
@@ -1005,10 +1182,19 @@ export default function App() {
                   config={workspace.config}
                   groups={workspace.groups}
                   matches={workspace.leagueMatches}
+                  highlightedMatchCode={highlightedMatchCode}
                   isAdmin={isAdmin}
                   onUpdateMatch={handleUpdateMatch}
-                  onGoToGenerator={() => setActiveSection('fixture_generator')}
-                  onGoToPointsTable={() => setActiveSection('points_table')}
+                  onSelectMatchCode={(matchCode) => {
+                    setHighlightedMatchCode(matchCode);
+                    pushAppUrl(
+                      getPathForSection('match_schedule', {
+                        matchCode: matchCode || undefined,
+                      })
+                    );
+                  }}
+                  onGoToGenerator={() => navigateToSection('fixture_generator')}
+                  onGoToPointsTable={() => navigateToSection('points_table')}
                   onRequestAdminLogin={() => {
                     setSessionNotice(null);
                     setLoginModalOpen(true);
@@ -1031,7 +1217,7 @@ export default function App() {
                   onUpdateConfig={handleUpdateWorkspaceConfig}
                   onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
                   onQualifyToPlayoff={handleQualifyToPlayoff}
-                  onGoToSchedule={() => setActiveSection('match_schedule')}
+                  onGoToSchedule={() => navigateToSection('match_schedule')}
                 />
               </div>
             )}
@@ -1091,7 +1277,7 @@ export default function App() {
                   onSaveSnapshot={handleSaveSnapshot}
                   onLoadArchive={(entry) => {
                     setWorkspace(entry.workspace);
-                    setActiveSection('match_schedule');
+                    navigateToSection('match_schedule');
                   }}
                   onDeleteArchive={handleDeleteArchive}
                 />
@@ -1127,8 +1313,7 @@ export default function App() {
           setCurrentDraw(draw);
           setRevealAnimate(false);
           setJustCompletedDraw(false);
-          setActiveView('results');
-          setActiveSection('lottery');
+          navigateToSection('lottery', { lotteryView: 'results' });
         }}
         onDeleteDraw={handleDeleteDrawHistory}
       />
@@ -1136,7 +1321,20 @@ export default function App() {
       <AdminLoginModal
         open={loginModalOpen}
         sessionNotice={sessionNotice}
-        onClose={() => setLoginModalOpen(false)}
+        onClose={() => {
+          setLoginModalOpen(false);
+          if (pendingAdminRouteRef.current) {
+            pendingAdminRouteRef.current = null;
+            pushAppUrl(
+              getPathForSection(activeSection, {
+                lotteryView: activeView,
+                scrollTarget: homeScrollTarget || undefined,
+                matchCode: highlightedMatchCode || undefined,
+              }),
+              true
+            );
+          }
+        }}
         onLoginSuccess={(session) => void handleLoginSuccess(session)}
       />
 
@@ -1148,7 +1346,16 @@ export default function App() {
         initialTab={settingsTab}
         focusBoardSlot={focusBoardSlot}
         isSyncing={isSyncing}
-        onClose={() => setSettingsModalOpen(false)}
+        onClose={() => {
+          setSettingsModalOpen(false);
+          pushAppUrl(
+            getPathForSection(activeSection, {
+              lotteryView: activeView,
+              scrollTarget: homeScrollTarget || undefined,
+              matchCode: highlightedMatchCode || undefined,
+            })
+          );
+        }}
         onSaveSettings={handleSaveSettingsModal}
         onSaveBoardMembers={handleSaveBoardMembers}
         onSyncAll={handleSyncAllNow}

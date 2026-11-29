@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -28,8 +28,10 @@ interface MatchScheduleViewProps {
   config: FixtureConfig;
   groups: TournamentGroup[];
   matches: FixtureMatch[];
+  highlightedMatchCode?: string | null;
   isAdmin: boolean;
   onUpdateMatch: (matchId: string, patch: Partial<FixtureMatch>) => void;
+  onSelectMatchCode?: (matchCode: string | null) => void;
   onGoToGenerator: () => void;
   onGoToPointsTable: () => void;
   onRequestAdminLogin?: () => void;
@@ -55,8 +57,10 @@ export function MatchScheduleView({
   config,
   groups,
   matches,
+  highlightedMatchCode = null,
   isAdmin,
   onUpdateMatch,
+  onSelectMatchCode,
   onGoToGenerator,
   onGoToPointsTable,
   onRequestAdminLogin,
@@ -80,6 +84,26 @@ export function MatchScheduleView({
     matches.forEach((m) => seen.add(m.roundLabel));
     return Array.from(seen);
   }, [matches]);
+
+  const normalizedHighlight = highlightedMatchCode
+    ? highlightedMatchCode.trim().toUpperCase()
+    : null;
+
+  const focusedMatch = useMemo(
+    () =>
+      normalizedHighlight
+        ? matches.find((m) => m.matchCode.toUpperCase() === normalizedHighlight) || null
+        : null,
+    [matches, normalizedHighlight]
+  );
+
+  useEffect(() => {
+    if (!focusedMatch) return;
+    const el = document.getElementById(`match-card-${focusedMatch.matchCode.toUpperCase()}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusedMatch]);
 
   const filteredMatches = useMemo(() => {
     return matches.filter((m) => {
@@ -414,6 +438,37 @@ export function MatchScheduleView({
         </div>
       </section>
 
+      {/* Direct Match Route Banner (/tournament/schedule/:matchCode) */}
+      {normalizedHighlight && (
+        <section className="rounded-2xl border border-[#D4AF37]/45 bg-[#D4AF37]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          {focusedMatch ? (
+            <div className="text-slate-100">
+              <span className="font-mono font-bold text-[#F5D76E] mr-2">
+                {focusedMatch.matchCode}
+              </span>
+              <span>
+                {focusedMatch.homeTeamName} vs {focusedMatch.awayTeamName} ·{' '}
+                {focusedMatch.roundLabel} · {focusedMatch.date} {focusedMatch.time}
+              </span>
+            </div>
+          ) : (
+            <div className="text-amber-200">
+              Match code <span className="font-mono font-bold">{normalizedHighlight}</span> was
+              not found in the current schedule.
+            </div>
+          )}
+          {onSelectMatchCode && (
+            <button
+              type="button"
+              onClick={() => onSelectMatchCode(null)}
+              className="px-3 py-1.5 rounded-lg border border-[#D4AF37]/40 bg-black/30 hover:bg-black/50 text-[#F5D76E] font-semibold transition-colors"
+            >
+              Show All Schedule
+            </button>
+          )}
+        </section>
+      )}
+
       {/* Matches List */}
       <div className="space-y-6">
         {sections.map((section) => (
@@ -431,12 +486,36 @@ export function MatchScheduleView({
               {section.items.map((m) => {
                 const draft = getDraft(m);
                 const isEditingMeta = editingMetaId === m.id;
+                const isHighlighted =
+                  normalizedHighlight !== null &&
+                  m.matchCode.toUpperCase() === normalizedHighlight;
                 return (
-                  <article key={m.id} className="p-4 sm:p-5 space-y-3">
+                  <article
+                    key={m.id}
+                    id={`match-card-${m.matchCode.toUpperCase()}`}
+                    className={`p-4 sm:p-5 space-y-3 transition-colors ${
+                      isHighlighted
+                        ? 'bg-[#D4AF37]/[0.07] ring-1 ring-inset ring-[#D4AF37]/50'
+                        : ''
+                    }`}
+                  >
                     {/* Top Metadata Line */}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2 text-slate-400 font-mono">
-                        <span className="font-bold text-[#D4AF37]">{m.matchCode}</span>
+                        {onSelectMatchCode ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectMatchCode(isHighlighted ? null : m.matchCode)
+                            }
+                            title={`Open direct link for ${m.matchCode}`}
+                            className="font-bold text-[#D4AF37] hover:text-[#F5D76E] hover:underline"
+                          >
+                            {m.matchCode}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-[#D4AF37]">{m.matchCode}</span>
+                        )}
                         <span>·</span>
                         <span>{m.date}</span>
                         <span>·</span>

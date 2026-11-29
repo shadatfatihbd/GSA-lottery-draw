@@ -34,9 +34,20 @@ jobs:
             npm install
           fi
 
+      - name: Determine GitHub Pages base path
+        id: pages_base
+        run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          OWNER_NAME="${GITHUB_REPOSITORY%%/*}"
+          if [ "${REPO_NAME,,}" = "${OWNER_NAME,,}.github.io" ]; then
+            echo "base=/" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=/${REPO_NAME}/" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build application
         env:
-          VITE_BASE_PATH: ./
+          VITE_BASE_PATH: ${{ steps.pages_base.outputs.base }}
         run: npm run build
 
       - name: Setup Pages

@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { Announcement, AppSection, BoardMember } from '../types/tournamentSystem';
+import { HomeScrollTarget, resolvePublicAssetPath } from '../utils/router';
 
 interface HomePageProps {
   boardMembers: BoardMember[];
@@ -33,6 +34,8 @@ interface HomePageProps {
   adminUsername?: string;
   isLoadingCloud: boolean;
   cloudError: string | null;
+  initialScrollTarget?: HomeScrollTarget | null;
+  onSelectHomeTarget?: (target: HomeScrollTarget) => void;
   onNavigateSection: (section: AppSection) => void;
   onRefreshCloud: () => void;
   onOpenAdminLogin: () => void;
@@ -79,20 +82,27 @@ function classifyBoardMember(member: BoardMember): BoardFilter {
   return 'directors';
 }
 
-function MemberPortrait({ member }: { member: BoardMember }) {
+function MemberPortrait({
+  member,
+  isExecutive = false,
+}: {
+  member: BoardMember;
+  isExecutive?: boolean;
+}) {
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
   }, [member.photoUrl]);
 
-  const hasValidPhoto = Boolean(member.photoUrl && member.photoUrl.trim()) && !imgFailed;
+  const resolvedUrl = resolvePublicAssetPath(member.photoUrl);
+  const hasValidPhoto = Boolean(resolvedUrl && resolvedUrl.trim()) && !imgFailed;
   const initials = getMemberInitials(member.name);
 
   if (hasValidPhoto) {
     return (
       <img
-        src={member.photoUrl}
+        src={resolvedUrl}
         alt={`${member.name} — ${member.designation}`}
         loading="lazy"
         referrerPolicy="no-referrer"
@@ -106,30 +116,38 @@ function MemberPortrait({ member }: { member: BoardMember }) {
     <div
       className={`w-full h-full flex flex-col items-center justify-center relative overflow-hidden ${
         member.isReserved
-          ? 'bg-gradient-to-b from-slate-50 to-slate-100/90'
-          : 'bg-gradient-to-br from-[#F4F8FF] via-white to-[#E8F0FE]'
+          ? 'bg-gradient-to-b from-slate-50 via-slate-50 to-slate-100'
+          : 'bg-gradient-to-br from-[#F7FAFF] via-white to-[#EDF3FC]'
       }`}
     >
-      {/* Subtle architectural concentric ring */}
+      {/* Subtle architectural concentric Navy & Gold seal frame */}
       <div
         aria-hidden="true"
-        className={`w-28 h-28 rounded-full border flex items-center justify-center ${
+        className={`relative flex items-center justify-center rounded-full border ${
+          isExecutive ? 'w-28 h-28' : 'w-24 h-24'
+        } ${
           member.isReserved
-            ? 'border-slate-200/90 bg-white/80'
-            : 'border-blue-200/80 bg-white shadow-[0_10px_30px_-14px_rgba(10,77,255,0.28)]'
+            ? 'border-slate-200 bg-white/90'
+            : 'border-[#0A192F]/15 bg-white shadow-[0_8px_24px_-12px_rgba(10,25,47,0.22)]'
         }`}
       >
+        {!member.isReserved && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-1.5 rounded-full border border-[#C89B2B]/45"
+          />
+        )}
         {member.isReserved ? (
-          <UserRound size={36} strokeWidth={1.4} className="text-slate-400" />
+          <UserRound size={32} strokeWidth={1.35} className="text-slate-400" />
         ) : (
-          <span className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0A192F]">
+          <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#0A192F]">
             {initials}
           </span>
         )}
       </div>
       <span
         className={`mt-3 text-[10px] font-semibold uppercase tracking-[0.18em] ${
-          member.isReserved ? 'text-slate-400' : 'text-[#2563EB]/80'
+          member.isReserved ? 'text-slate-400' : 'text-[#9E7718]'
         }`}
       >
         {member.isReserved ? 'Reserved Seat' : 'Official Member'}
@@ -145,6 +163,8 @@ export function HomePage({
   adminUsername,
   isLoadingCloud,
   cloudError,
+  initialScrollTarget = null,
+  onSelectHomeTarget,
   onNavigateSection,
   onRefreshCloud,
   onOpenAdminLogin,
@@ -157,7 +177,58 @@ export function HomePage({
   const [expandedNoticeIds, setExpandedNoticeIds] = useState<Record<string, boolean>>({});
   const [animatedCount, setAnimatedCount] = useState<number>(25);
   const [statsTriggered, setStatsTriggered] = useState(false);
+  const [boardVisible, setBoardVisible] = useState(false);
   const statsSectionRef = useRef<HTMLElement | null>(null);
+  const boardSectionRef = useRef<HTMLElement | null>(null);
+
+  // Handle direct route anchor scroll (e.g. refreshing /board-members, /notices, /contact)
+  useEffect(() => {
+    if (!initialScrollTarget) return;
+    if (initialScrollTarget === 'top') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(initialScrollTarget);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      if (initialScrollTarget === 'board-members') {
+        setBoardVisible(true);
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [initialScrollTarget]);
+
+  // Scroll-triggered staggered reveal for ECC Board Members section
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      setBoardVisible(true);
+      return;
+    }
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || typeof IntersectionObserver === 'undefined') {
+      setBoardVisible(true);
+      return;
+    }
+    const el = boardSectionRef.current;
+    if (!el) {
+      setBoardVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setBoardVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.05, rootMargin: '80px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Scroll-triggered count-up for Board Statistics (25 positions), respecting reduced motion
   useEffect(() => {
@@ -237,8 +308,9 @@ export function HomePage({
     return boardMembers.filter((m) => classifyBoardMember(m) === boardFilter);
   }, [boardMembers, boardFilter]);
 
-  const scrollToElement = (id: string) => {
+  const scrollToElement = (id: HomeScrollTarget) => {
     setMobileMenuOpen(false);
+    onSelectHomeTarget?.(id);
     if (id === 'top') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -246,6 +318,9 @@ export function HomePage({
     const target = document.getElementById(id);
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    if (id === 'board-members') {
+      setBoardVisible(true);
     }
   };
 
@@ -270,7 +345,7 @@ export function HomePage({
             className="flex items-center gap-3 text-left min-w-0 shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A4DFF] rounded-lg"
           >
             <img
-              src="/assets/aistudio/file_000000009e448211a3f92a9de3b129d7_6ca79c76.png"
+              src={resolvePublicAssetPath('/assets/aistudio/file_000000009e448211a3f92a9de3b129d7_6ca79c76.png')}
               alt="Elite Control Community of GSA Official Seal"
               className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-contain bg-white shrink-0"
             />
@@ -535,7 +610,7 @@ export function HomePage({
                       </h2>
                     </div>
                     <img
-                      src="/assets/aistudio/file_000000009e448211a3f92a9de3b129d7_6ca79c76.png"
+                      src={resolvePublicAssetPath('/assets/aistudio/file_000000009e448211a3f92a9de3b129d7_6ca79c76.png')}
                       alt="Elite Control Community of GSA Official Seal"
                       className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-contain bg-white border border-blue-100 p-0.5 shadow-[0_10px_22px_-8px_rgba(10,77,255,0.28)] shrink-0"
                     />
@@ -789,17 +864,21 @@ export function HomePage({
         {/* ================================================================== */}
         {/* D. ECC BOARD MEMBERS (25 MEMBERS) & E. PHOTO SYSTEM                */}
         {/* ================================================================== */}
-        <section id="board-members" className="scroll-mt-20 bg-white py-14 sm:py-20">
+        <section
+          ref={boardSectionRef}
+          id="board-members"
+          className="scroll-mt-20 bg-white py-14 sm:py-20"
+        >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 border-b border-slate-200/90 pb-5">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 border-b border-slate-200/90 pb-6">
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#0A4DFF]">
+                <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#9E7718]">
                   Official Council Directory
                 </div>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0A192F]">
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0A192F] tracking-tight">
                   ECC Board Members
                 </h2>
-                <p className="text-sm text-slate-600 max-w-2xl">
+                <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
                   The 22 appointed council officials and 3 reserved board positions forming the
                   25-member Elite Control Community of Ghopkhali Sports Arena.
                 </p>
@@ -809,9 +888,9 @@ export function HomePage({
                 <button
                   type="button"
                   onClick={() => onOpenBoardManager()}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A4DFF] hover:bg-[#0039CC] text-white text-xs font-semibold transition-colors self-start lg:self-auto shrink-0"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A192F] hover:bg-[#142C52] text-white text-xs font-semibold transition-colors self-start lg:self-auto shrink-0"
                 >
-                  <Edit3 size={14} />
+                  <Edit3 size={14} className="text-[#E5C158]" />
                   <span>Manage Board Photos & Seats</span>
                 </button>
               )}
@@ -845,7 +924,7 @@ export function HomePage({
                     onClick={() => setBoardFilter(tab.id)}
                     className={`px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'border-[#0A4DFF] text-[#0A4DFF] font-semibold'
+                        ? 'border-[#0A192F] text-[#0A192F] font-semibold'
                         : 'border-transparent text-slate-500 hover:text-[#0A192F]'
                     }`}
                   >
@@ -859,39 +938,43 @@ export function HomePage({
             {boardFilter === 'all' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-[#0A4DFF]">
-                    Top Executive Leadership
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-[#0A192F]">
+                    Executive Leadership
                   </h3>
-                  <span className="text-xs text-slate-400 font-medium">
+                  <span className="text-xs text-slate-500 font-medium">
                     Presiding Council Officers
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {filteredBoardMembers
                     .filter((m) => m.slot <= 2)
                     .map((member, index) => (
                       <article
                         key={member.id}
-                        style={{ animationDelay: `${index * 60}ms` }}
-                        className="group animate-home-card relative flex flex-col sm:flex-row rounded-2xl border border-blue-200/90 bg-gradient-to-br from-white via-[#F9FBFF] to-[#EFF5FF]/80 overflow-hidden shadow-[0_8px_28px_-12px_rgba(10,77,255,0.2)] hover:border-[#0A4DFF]/60 hover:shadow-[0_22px_44px_-14px_rgba(10,77,255,0.28)] hover:-translate-y-1 transition-all duration-300"
+                        style={{ transitionDelay: `${index * 75}ms` }}
+                        className={`group relative flex flex-col sm:flex-row rounded-2xl border border-[#D4AF37]/40 bg-gradient-to-br from-white via-[#FAFBFD] to-[#F1F6FD] overflow-hidden shadow-[0_10px_32px_-16px_rgba(10,25,47,0.18)] hover:border-[#C89B2B]/80 hover:shadow-[0_22px_44px_-16px_rgba(10,25,47,0.22)] hover:-translate-y-1 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                          boardVisible
+                            ? 'opacity-100 translate-y-0'
+                            : 'opacity-0 translate-y-4'
+                        }`}
                       >
-                        {/* Prominent Royal Blue Top Accent Line */}
+                        {/* Architectural Navy & Gold Top Rule */}
                         <div
                           aria-hidden="true"
-                          className="absolute top-0 inset-x-0 h-[4px] bg-gradient-to-r from-[#0A4DFF] via-[#1D4ED8] to-[#0EA5E9] z-10"
+                          className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-[#0A192F] via-[#C89B2B] to-[#0A192F] z-10"
                         />
 
-                        {/* Featured Portrait Frame */}
-                        <div className="sm:w-48 md:w-52 aspect-[4/5] sm:aspect-auto sm:min-h-[240px] relative overflow-hidden border-b sm:border-b-0 sm:border-r border-blue-100 shrink-0">
-                          <MemberPortrait member={member} />
+                        {/* Featured Executive Portrait Frame */}
+                        <div className="sm:w-48 md:w-52 aspect-[4/5] sm:aspect-auto sm:min-h-[248px] relative overflow-hidden border-b sm:border-b-0 sm:border-r border-slate-200/80 bg-[#F7FAFF] shrink-0">
+                          <MemberPortrait member={member} isExecutive />
 
                           {isAdmin && (
                             <button
                               type="button"
                               onClick={() => onOpenBoardManager(member.slot)}
                               title={`Edit portrait or details for ${member.name}`}
-                              className="absolute top-3 right-3 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/95 backdrop-blur-md border border-slate-200 text-[11px] font-semibold text-[#0A192F] hover:text-[#0A4DFF] shadow-sm transition-all"
+                              className="absolute top-3 right-3 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/95 backdrop-blur-md border border-slate-200 text-[11px] font-semibold text-[#0A192F] hover:text-[#9E7718] shadow-sm transition-all"
                             >
                               <Edit3 size={11} />
                               <span>Edit</span>
@@ -901,22 +984,27 @@ export function HomePage({
 
                         {/* Executive Identity Content */}
                         <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4">
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#0A4DFF] tabular-nums">
-                              Executive Seat {String(member.slot).padStart(2, '0')}
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9E7718] tabular-nums">
+                              <span>Executive Seat {String(member.slot).padStart(2, '0')}</span>
+                              <span className="font-mono text-[#0A192F]/70">
+                                ECC-{String(member.slot).padStart(2, '0')}
+                              </span>
                             </div>
+
                             <h3 className="font-display text-xl sm:text-2xl font-bold text-[#0A192F] tracking-tight leading-snug">
                               {member.name}
                             </h3>
-                            <p className="text-sm sm:text-[15px] font-semibold text-[#1D4ED8]">
+
+                            <p className="text-sm sm:text-[15px] font-semibold text-[#153E75]">
                               {member.designation}
                             </p>
                           </div>
 
-                          <div className="pt-3 border-t border-blue-100/90 text-xs text-slate-500 flex items-center justify-between gap-2">
+                          <div className="pt-3.5 border-t border-slate-200/80 text-xs text-slate-500 flex items-center justify-between gap-2">
                             <span>Elite Control Community of GSA</span>
-                            <span className="font-mono text-[11px] font-semibold text-[#0A4DFF]">
-                              ECC-{String(member.slot).padStart(2, '0')}
+                            <span className="text-[11px] font-medium text-[#0A192F]">
+                              Presiding Office
                             </span>
                           </div>
                         </div>
@@ -926,10 +1014,10 @@ export function HomePage({
               </div>
             )}
 
-            {/* Remaining Council Members & Directors Grid */}
+            {/* Council Members, Operations & Reserved Positions Grid */}
             <div className="space-y-4">
               {boardFilter === 'all' && (
-                <div className="flex items-center justify-between gap-2 pt-2">
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
                   <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
                     Council Directors, Operations & Reserved Positions
                   </h3>
@@ -939,7 +1027,7 @@ export function HomePage({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
+              <div className="grid grid-cols-1 min-[460px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
                 {(boardFilter === 'all'
                   ? filteredBoardMembers.filter((m) => m.slot > 2)
                   : filteredBoardMembers
@@ -948,35 +1036,41 @@ export function HomePage({
                   return (
                     <article
                       key={member.id}
-                      style={{ animationDelay: `${Math.min(index, 14) * 35}ms` }}
-                      className={`group animate-home-card relative flex flex-col rounded-2xl border overflow-hidden transition-all duration-300 hover:-translate-y-1 ${
+                      style={{ transitionDelay: `${Math.min(index, 14) * 35}ms` }}
+                      className={`group relative flex flex-col rounded-xl border overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 ${
+                        boardVisible
+                          ? 'opacity-100 translate-y-0'
+                          : 'opacity-0 translate-y-4'
+                      } ${
                         isTopOfficer
-                          ? 'border-blue-200 bg-gradient-to-b from-white to-[#F4F8FF]/70 shadow-[0_6px_24px_-8px_rgba(10,77,255,0.18)] hover:border-[#0A4DFF]/60 hover:shadow-[0_18px_36px_-14px_rgba(10,77,255,0.26)]'
-                          : 'border-slate-200/90 bg-white shadow-[0_2px_14px_-6px_rgba(10,25,47,0.08)] hover:border-blue-300/90 hover:shadow-[0_18px_36px_-14px_rgba(10,77,255,0.2)]'
+                          ? 'border-[#D4AF37]/45 bg-gradient-to-b from-white to-[#F4F8FF] shadow-[0_8px_26px_-12px_rgba(10,25,47,0.18)] hover:border-[#C89B2B]/80 hover:shadow-[0_18px_36px_-14px_rgba(10,25,47,0.22)]'
+                          : member.isReserved
+                          ? 'border-slate-200 bg-slate-50/50 shadow-[0_2px_10px_-6px_rgba(10,25,47,0.06)] hover:border-slate-300'
+                          : 'border-slate-200/95 bg-white shadow-[0_4px_18px_-10px_rgba(10,25,47,0.12)] hover:border-[#0A192F]/35 hover:shadow-[0_18px_34px_-14px_rgba(10,25,47,0.2)]'
                       }`}
                     >
-                      {/* Sleek Royal Blue Top Accent Line */}
+                      {/* Architectural Navy & Gold Accent Bar */}
                       <div
                         aria-hidden="true"
                         className={`w-full ${
                           member.isReserved
-                            ? 'h-[3px] bg-slate-200'
+                            ? 'h-[2px] bg-slate-200'
                             : isTopOfficer
-                            ? 'h-1 bg-gradient-to-r from-[#0A4DFF] via-[#1D4ED8] to-[#0EA5E9]'
-                            : 'h-[3px] bg-gradient-to-r from-[#0A4DFF] via-[#2563EB] to-[#38BDF8]'
+                            ? 'h-[3px] bg-gradient-to-r from-[#0A192F] via-[#C89B2B] to-[#0A192F]'
+                            : 'h-[2.5px] bg-gradient-to-r from-[#0A192F] via-[#1E3A8A] to-[#C89B2B]'
                         }`}
                       />
 
-                      {/* Member Portrait Container */}
-                      <div className="aspect-[4/5] w-full relative overflow-hidden border-b border-slate-100">
-                        <MemberPortrait member={member} />
+                      {/* Portrait Frame (4:5) */}
+                      <div className="aspect-[4/5] w-full relative overflow-hidden border-b border-slate-100 bg-[#F8FAFF]">
+                        <MemberPortrait member={member} isExecutive={isTopOfficer} />
 
                         {isAdmin && (
                           <button
                             type="button"
                             onClick={() => onOpenBoardManager(member.slot)}
                             title={`Edit portrait or details for ${member.name}`}
-                            className="absolute top-2.5 right-2.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/95 backdrop-blur-md border border-slate-200 text-[11px] font-semibold text-[#0A192F] hover:text-[#0A4DFF] shadow-sm transition-all"
+                            className="absolute top-2.5 right-2.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/95 backdrop-blur-md border border-slate-200 text-[11px] font-semibold text-[#0A192F] hover:text-[#9E7718] shadow-sm transition-all"
                           >
                             <Edit3 size={11} />
                             <span>Edit</span>
@@ -984,24 +1078,35 @@ export function HomePage({
                         )}
                       </div>
 
-                      {/* Member Identity Details */}
-                      <div className="p-4 flex-1 flex flex-col justify-between gap-2">
+                      {/* Clean Federation Identity Block */}
+                      <div className="p-4 flex-1 flex flex-col justify-between gap-2.5">
                         <div>
-                          <div
-                            className={`text-[11px] font-semibold uppercase tracking-[0.16em] tabular-nums ${
-                              isTopOfficer ? 'text-[#0A4DFF]' : 'text-slate-400'
-                            }`}
-                          >
-                            {isTopOfficer
-                              ? `Executive Seat ${String(member.slot).padStart(2, '0')}`
-                              : `Seat ${String(member.slot).padStart(2, '0')}`}
+                          <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] tabular-nums">
+                            <span
+                              className={
+                                isTopOfficer
+                                  ? 'text-[#9E7718]'
+                                  : member.isReserved
+                                  ? 'text-slate-400'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              {isTopOfficer
+                                ? `Executive Seat ${String(member.slot).padStart(2, '0')}`
+                                : `Seat ${String(member.slot).padStart(2, '0')}`}
+                            </span>
+                            {!member.isReserved && (
+                              <span className="font-mono text-[10px] text-slate-400">
+                                ECC-{String(member.slot).padStart(2, '0')}
+                              </span>
+                            )}
                           </div>
                           <h3
-                            className={`font-display font-bold leading-snug mt-0.5 ${
+                            className={`font-display font-bold leading-snug mt-1 ${
                               isTopOfficer
                                 ? 'text-base sm:text-[17px] text-[#0A192F]'
                                 : member.isReserved
-                                ? 'text-[15px] sm:text-base text-slate-600'
+                                ? 'text-[15px] text-slate-500'
                                 : 'text-[15px] sm:text-base text-[#0A192F]'
                             }`}
                           >
@@ -1010,12 +1115,12 @@ export function HomePage({
                         </div>
 
                         <p
-                          className={`text-xs font-medium leading-snug ${
+                          className={`text-xs leading-snug pt-2 border-t border-slate-100 ${
                             member.isReserved
-                              ? 'text-slate-400'
+                              ? 'text-slate-400 font-medium'
                               : isTopOfficer
-                              ? 'text-[#0A4DFF] font-semibold'
-                              : 'text-[#1D4ED8]'
+                              ? 'text-[#9E7718] font-semibold'
+                              : 'text-[#153E75] font-medium'
                           }`}
                         >
                           {member.designation}
@@ -1136,7 +1241,7 @@ export function HomePage({
             <div className="md:col-span-6 space-y-3">
               <div className="flex items-center gap-3">
                 <img
-                  src="/assets/aistudio/file_000000009e448211a3f92a9de3b129d7_6ca79c76.png"
+                  src={resolvePublicAssetPath('/assets/aistudio/file_000000009e448211a3f92a9de3b129d7_6ca79c76.png')}
                   alt="Elite Control Community of GSA Official Seal"
                   className="w-11 h-11 rounded-full object-contain bg-white shrink-0"
                 />

@@ -6,6 +6,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { AppSection } from '../types/tournamentSystem';
+import { resolvePublicAssetPath } from '../utils/router';
 
 interface HeaderProps {
   activeSection: AppSection;
@@ -72,7 +73,7 @@ export function Header({
         >
           <span className="w-10 h-9 sm:w-11 sm:h-10 rounded-xl bg-white p-0.5 border border-[#D4AF37]/50 shadow-[0_4px_14px_-4px_rgba(212,175,55,0.35)] flex items-center justify-center shrink-0 overflow-hidden">
             <img
-              src="/assets/aistudio/file_000000005f0481faa61dace43004da16_72f569ec.png"
+              src={resolvePublicAssetPath('/assets/aistudio/file_000000005f0481faa61dace43004da16_72f569ec.png')}
               alt="ECC LD Tournament Logo"
               className="w-full h-full object-contain"
             />

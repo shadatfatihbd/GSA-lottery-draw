@@ -20,6 +20,7 @@ import {
   TieBreakRule,
   TieResolutionMethod,
 } from '../types/tournamentSystem';
+import { resolvePublicAssetPath } from '../utils/router';
 
 interface AdminSettingsModalProps {
   open: boolean;
@@ -577,7 +578,7 @@ export function AdminSettingsModal({
                           updateMemberField(activeMember.slot, {
                             name: def.name,
                             designation: def.designation,
-                            photoUrl: '',
+                            photoUrl: def.photoUrl,
                           });
                         }
                       }}
@@ -593,10 +594,10 @@ export function AdminSettingsModal({
                     <div className="w-24 h-28 rounded-xl border border-white/15 bg-black/50 overflow-hidden flex items-center justify-center shrink-0">
                       {activeMember.photoUrl ? (
                         <img
-                          src={activeMember.photoUrl}
+                          src={resolvePublicAssetPath(activeMember.photoUrl)}
                           alt={activeMember.name}
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover object-center"
+                          className="w-full h-full object-cover object-top"
                         />
                       ) : (
                         <UserRound size={28} className="text-slate-500" />
