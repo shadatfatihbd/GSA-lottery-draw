@@ -25,6 +25,7 @@ import {
 interface LotteryResultsProps {
   draw: LotteryDraw;
   isRedrawing: boolean;
+  isAdmin: boolean;
   animateReveal?: boolean;
   justCompleted?: boolean;
   onRedraw: () => void;
@@ -45,6 +46,7 @@ const TEAM_ACCENTS = [
 export function LotteryResults({
   draw,
   isRedrawing,
+  isAdmin,
   animateReveal = true,
   justCompleted = false,
   onRedraw,
@@ -103,15 +105,17 @@ export function LotteryResults({
           <span>Back to Setup & Players</span>
         </button>
 
-        <button
-          type="button"
-          disabled={isRedrawing}
-          onClick={onRedraw}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-50 disabled:cursor-not-allowed text-[#05070E] text-xs sm:text-sm font-bold tracking-tight transition-all active:scale-[0.98] whitespace-nowrap shadow-sm"
-        >
-          <RefreshCw size={15} className={isRedrawing ? 'animate-spin' : ''} />
-          <span>{isRedrawing ? 'Drawing...' : 'Re-Draw Lottery'}</span>
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            disabled={isRedrawing}
+            onClick={onRedraw}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-50 disabled:cursor-not-allowed text-[#05070E] text-xs sm:text-sm font-bold tracking-tight transition-all active:scale-[0.98] whitespace-nowrap shadow-sm"
+          >
+            <RefreshCw size={15} className={isRedrawing ? 'animate-spin' : ''} />
+            <span>{isRedrawing ? 'Drawing...' : 'Re-Draw Lottery'}</span>
+          </button>
+        )}
       </div>
 
       {/* Subtle Draw Complete Celebration Notice */}

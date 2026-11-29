@@ -7,6 +7,7 @@ import {
   Edit3,
   GitBranch,
   Layers,
+  Lock,
   Plus,
   Shuffle,
   Sparkles,
@@ -37,10 +38,14 @@ interface LotteryBuilderProps {
   playersText: string;
   isDrawing: boolean;
   drawError: string | null;
+  isAdmin: boolean;
+  hasPublishedDraw?: boolean;
   onChangeConfig: (next: TournamentConfig) => void;
   onChangePlayersText: (nextText: string) => void;
   onRunLottery: () => void;
   onSelectSection?: (section: AppSection) => void;
+  onViewPublishedResults?: () => void;
+  onRequestAdminLogin?: () => void;
 }
 
 const TOURNAMENT_TOOLS: Array<{
@@ -80,10 +85,14 @@ export function LotteryBuilder({
   playersText,
   isDrawing,
   drawError,
+  isAdmin,
+  hasPublishedDraw = false,
   onChangeConfig,
   onChangePlayersText,
   onRunLottery,
   onSelectSection,
+  onViewPublishedResults,
+  onRequestAdminLogin,
 }: LotteryBuilderProps) {
   const [showIndividualEditor, setShowIndividualEditor] = useState(false);
   const [quickAddName, setQuickAddName] = useState('');
@@ -184,9 +193,42 @@ export function LotteryBuilder({
           Automatic Random Sports Team Lottery
         </h1>
         <p className="text-xs sm:text-sm lg:text-base text-slate-400 max-w-2xl leading-relaxed">
-          Enter tournament details, paste your player list, select 2 to 11 players per team, and run an interactive team draw.
+          {isAdmin
+            ? 'Enter tournament details, paste your player list, select 2 to 11 players per team, and run an interactive team draw.'
+            : 'Public read-only view of registered tournament details and players. Sign in as administrator to edit players or run a new lottery draw.'}
         </p>
       </section>
+
+      {!isAdmin && (
+        <section className="apple-glass rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-200">
+            <Lock size={15} className="text-[#D4AF37] shrink-0" />
+            <span>
+              Public Read-Only Mode — Sign in as Admin to manage players or run the lottery.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hasPublishedDraw && onViewPublishedResults && (
+              <button
+                type="button"
+                onClick={onViewPublishedResults}
+                className="px-3.5 py-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-semibold text-[#F5D76E] transition-colors whitespace-nowrap"
+              >
+                View Published Draw
+              </button>
+            )}
+            {onRequestAdminLogin && (
+              <button
+                type="button"
+                onClick={onRequestAdminLogin}
+                className="px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                Admin Sign In
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Main Responsive Workspace Grid: 1-Col Mobile/Tablet, 2-Col Balanced Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
@@ -212,10 +254,11 @@ export function LotteryBuilder({
                 <input
                   id="tournament-name"
                   type="text"
+                  readOnly={!isAdmin}
                   value={config.tournamentName}
-                  onChange={(e) => updateField('tournamentName', e.target.value)}
+                  onChange={(e) => isAdmin && updateField('tournamentName', e.target.value)}
                   placeholder="e.g., ECC Football Championship"
-                  className="w-full min-h-[42px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none transition-colors"
+                  className="w-full min-h-[42px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none transition-colors read-only:opacity-80"
                 />
               </div>
 
@@ -229,10 +272,11 @@ export function LotteryBuilder({
                 <input
                   id="lottery-title"
                   type="text"
+                  readOnly={!isAdmin}
                   value={config.lotteryTitle}
-                  onChange={(e) => updateField('lotteryTitle', e.target.value)}
+                  onChange={(e) => isAdmin && updateField('lotteryTitle', e.target.value)}
                   placeholder="e.g., Official Team Allocation Draw"
-                  className="w-full min-h-[42px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none transition-colors"
+                  className="w-full min-h-[42px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none transition-colors read-only:opacity-80"
                 />
               </div>
 
@@ -247,11 +291,12 @@ export function LotteryBuilder({
                       <button
                         key={sport}
                         type="button"
+                        disabled={!isAdmin}
                         onClick={() => updateField('sportCategory', sport)}
-                        className={`px-2.5 py-2.5 min-h-[40px] rounded-xl border text-xs sm:text-sm font-medium transition-all active:scale-[0.98] whitespace-nowrap truncate ${
+                        className={`px-2.5 py-2.5 min-h-[40px] rounded-xl border text-xs sm:text-sm font-medium transition-all active:scale-[0.98] whitespace-nowrap truncate disabled:cursor-default ${
                           selected
                             ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#F5D76E]'
-                            : 'border-white/[0.08] bg-black/30 text-slate-300 hover:border-white/20 hover:text-white'
+                            : 'border-white/[0.08] bg-black/30 text-slate-300 hover:border-white/20 hover:text-white disabled:opacity-60'
                         }`}
                       >
                         {sport}
@@ -263,10 +308,11 @@ export function LotteryBuilder({
                 {config.sportCategory === 'Other' && (
                   <input
                     type="text"
+                    readOnly={!isAdmin}
                     value={config.customSportName}
-                    onChange={(e) => updateField('customSportName', e.target.value)}
+                    onChange={(e) => isAdmin && updateField('customSportName', e.target.value)}
                     placeholder="Enter custom sport name (e.g., Volleyball, Kabaddi, Tennis)"
-                    className="mt-3 w-full min-h-[42px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none transition-colors"
+                    className="mt-3 w-full min-h-[42px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none transition-colors read-only:opacity-80"
                   />
                 )}
               </div>
@@ -289,72 +335,77 @@ export function LotteryBuilder({
               </div>
             </div>
 
-            {/* Responsive Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleLoadSample}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-medium text-[#F5D76E] transition-all active:scale-[0.98] whitespace-nowrap"
-                >
-                  <Sparkles size={13} />
-                  <span>Load 12 Sample Players</span>
-                </button>
+            {/* Responsive Toolbar (Admin Only Mutations) */}
+            {isAdmin && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleLoadSample}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-medium text-[#F5D76E] transition-all active:scale-[0.98] whitespace-nowrap"
+                  >
+                    <Sparkles size={13} />
+                    <span>Load 12 Sample Players</span>
+                  </button>
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".csv,.txt,text/csv,text/plain"
-                  onChange={handleFileImport}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
-                >
-                  <Upload size={13} />
-                  <span>Import CSV / TXT</span>
-                </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".csv,.txt,text/csv,text/plain"
+                    onChange={handleFileImport}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
+                  >
+                    <Upload size={13} />
+                    <span>Import CSV / TXT</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setShowIndividualEditor((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border text-xs font-medium transition-all active:scale-[0.98] whitespace-nowrap ${
-                    showIndividualEditor
-                      ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#F5D76E]'
-                      : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200'
-                  }`}
-                >
-                  <Edit3 size={13} />
-                  <span>{showIndividualEditor ? 'Hide Editor' : 'Edit Individual Names'}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowIndividualEditor((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border text-xs font-medium transition-all active:scale-[0.98] whitespace-nowrap ${
+                      showIndividualEditor
+                        ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#F5D76E]'
+                        : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200'
+                    }`}
+                  >
+                    <Edit3 size={13} />
+                    <span>{showIndividualEditor ? 'Hide Editor' : 'Edit Individual Names'}</span>
+                  </button>
+                </div>
+
+                {playerNames.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onChangePlayersText('')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-red-500/25 bg-red-500/[0.08] hover:bg-red-500/[0.16] text-xs font-medium text-red-300 transition-all active:scale-[0.98] whitespace-nowrap"
+                  >
+                    <Trash2 size={13} />
+                    <span>Clear All</span>
+                  </button>
+                )}
               </div>
-
-              {playerNames.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onChangePlayersText('')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-red-500/25 bg-red-500/[0.08] hover:bg-red-500/[0.16] text-xs font-medium text-red-300 transition-all active:scale-[0.98] whitespace-nowrap"
-                >
-                  <Trash2 size={13} />
-                  <span>Clear All</span>
-                </button>
-              )}
-            </div>
+            )}
 
             {/* Large Player-Name Textarea */}
             <textarea
+              readOnly={!isAdmin}
               value={playersText}
-              onChange={(e) => onChangePlayersText(e.target.value)}
+              onChange={(e) => isAdmin && onChangePlayersText(e.target.value)}
               placeholder={
-                'Shadat Fatih\nSohag Khan\nMusa Jomaddar\nAl Amin\nImran Raj\nSabbir Rahman\nMizan Gazi\nAfan\nBony Amin\nHasan Ali\nRifat\nRakib'
+                isAdmin
+                  ? 'Shadat Fatih\nSohag Khan\nMusa Jomaddar\nAl Amin\nImran Raj\nSabbir Rahman\nMizan Gazi\nAfan\nBony Amin\nHasan Ali\nRifat\nRakib'
+                  : 'No registered players published in Google Sheets yet.'
               }
               aria-label="Player names list, one player per line"
-              className="w-full h-48 sm:h-60 lg:h-[300px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 sm:px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none leading-relaxed font-sans transition-colors resize-y"
+              className="w-full h-48 sm:h-60 lg:h-[300px] rounded-xl border border-white/[0.1] bg-black/35 px-3.5 sm:px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none leading-relaxed font-sans transition-colors resize-y read-only:opacity-85"
             />
 
-            {duplicateNames.length > 0 && (
+            {isAdmin && duplicateNames.length > 0 && (
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
                 <div className="flex items-center gap-2">
                   <AlertTriangle size={14} className="text-amber-400 shrink-0" />
@@ -483,11 +534,12 @@ export function LotteryBuilder({
                   <button
                     key={size}
                     type="button"
+                    disabled={!isAdmin}
                     onClick={() => updateField('playersPerTeam', size)}
-                    className={`px-2 py-2.5 min-h-[42px] rounded-xl border text-[11px] min-[375px]:text-xs font-medium transition-all active:scale-[0.98] whitespace-nowrap truncate ${
+                    className={`px-2 py-2.5 min-h-[42px] rounded-xl border text-[11px] min-[375px]:text-xs font-medium transition-all active:scale-[0.98] whitespace-nowrap truncate disabled:cursor-default ${
                       active
                         ? 'border-[#D4AF37] bg-[#D4AF37] text-[#05070E] font-bold shadow-sm'
-                        : 'border-white/[0.08] bg-black/30 text-slate-200 hover:border-white/20 hover:text-white'
+                        : 'border-white/[0.08] bg-black/30 text-slate-200 hover:border-white/20 hover:text-white disabled:opacity-60'
                     }`}
                   >
                     {size} Players Per Team
@@ -612,15 +664,26 @@ export function LotteryBuilder({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={!calculation.canRun || isDrawing}
-              onClick={onRunLottery}
-              className="w-full min-h-[52px] py-3.5 px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-40 disabled:cursor-not-allowed text-[#05070E] font-display text-base sm:text-lg font-bold tracking-tight inline-flex items-center justify-center gap-2.5 transition-all active:scale-[0.99] shadow-lg shadow-[#D4AF37]/15"
-            >
-              <Shuffle size={19} strokeWidth={2.3} className={isDrawing ? 'animate-spin' : ''} />
-              <span>{isDrawing ? 'Drawing...' : 'Run Lottery'}</span>
-            </button>
+            {isAdmin ? (
+              <button
+                type="button"
+                disabled={!calculation.canRun || isDrawing}
+                onClick={onRunLottery}
+                className="w-full min-h-[52px] py-3.5 px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-40 disabled:cursor-not-allowed text-[#05070E] font-display text-base sm:text-lg font-bold tracking-tight inline-flex items-center justify-center gap-2.5 transition-all active:scale-[0.99] shadow-lg shadow-[#D4AF37]/15"
+              >
+                <Shuffle size={19} strokeWidth={2.3} className={isDrawing ? 'animate-spin' : ''} />
+                <span>{isDrawing ? 'Drawing...' : 'Run Lottery'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequestAdminLogin}
+                className="w-full min-h-[52px] py-3.5 px-5 rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 text-[#F5D76E] font-display text-sm sm:text-base font-bold tracking-tight inline-flex items-center justify-center gap-2.5 transition-all"
+              >
+                <Lock size={17} />
+                <span>Admin Sign In Required to Run Lottery</span>
+              </button>
+            )}
 
             <p className="text-center text-[11px] sm:text-xs text-slate-400">
               All {playerNames.length} players will be randomly shuffled with zero duplicates and zero silent omissions.

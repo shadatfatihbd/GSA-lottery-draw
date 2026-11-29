@@ -4,7 +4,8 @@ export type AppSection =
   | 'match_schedule'
   | 'points_table'
   | 'knockout_stage'
-  | 'tournament_results';
+  | 'tournament_results'
+  | 'announcements';
 
 export type FixtureFormat =
   | 'round_robin'
@@ -178,4 +179,17 @@ export interface TournamentStageStep {
   label: string;
   state: 'completed' | 'active' | 'pending';
   detail: string;
+}
+
+export type AnnouncementPriority = 'normal' | 'important' | 'urgent';
+
+export interface Announcement {
+  id: string;
+  title: string;
+  message: string;
+  priority: AnnouncementPriority;
+  pinned?: boolean;
+  createdAt: string;
+  updatedAt?: string;
+  author?: string;
 }

@@ -54,6 +54,7 @@ interface KnockoutStageViewProps {
   championName: string | null;
   runnerUpName: string | null;
   latestLotteryDraw: LotteryDraw | null;
+  isAdmin: boolean;
   onToggleLeagueConfirmed: (confirmed: boolean) => void;
   onGenerateBracket: (payload: {
     matches: FixtureMatch[];
@@ -61,6 +62,7 @@ interface KnockoutStageViewProps {
     sourceLabel: string;
   }) => void;
   onUpdateKnockoutMatch: (matchId: string, patch: Partial<FixtureMatch>) => void;
+  onRequestAdminLogin?: () => void;
 }
 
 const TIE_RESOLUTION_OPTIONS: TieResolutionMethod[] = [
@@ -109,9 +111,11 @@ export function KnockoutStageView({
   championName,
   runnerUpName,
   latestLotteryDraw,
+  isAdmin,
   onToggleLeagueConfirmed,
   onGenerateBracket,
   onUpdateKnockoutMatch,
+  onRequestAdminLogin,
 }: KnockoutStageViewProps) {
   const [selectedFormat, setSelectedFormat] =
     useState<KnockoutBracketFormat>(knockoutFormat);
@@ -501,7 +505,7 @@ export function KnockoutStageView({
             >
               {m.status}
             </span>
-            {!m.isBye && (
+            {isAdmin && !m.isBye && (
               <button
                 type="button"
                 onClick={() => setEditingMetaId(isEditingMeta ? null : m.id)}
@@ -523,7 +527,7 @@ export function KnockoutStageView({
           <span className="font-sans text-slate-300 truncate">{m.venue}</span>
         </div>
 
-        {isEditingMeta && (
+        {isAdmin && isEditingMeta && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl border border-white/10 bg-black/50 p-2.5">
             <input
               type="date"
@@ -574,18 +578,23 @@ export function KnockoutStageView({
               </span>
             )}
           </div>
-          {!m.isBye && (
-            <input
-              type="number"
-              min={0}
-              disabled={!isReady}
-              aria-label={`${m.matchCode} Team 1 score`}
-              value={d.home}
-              onChange={(e) => setDraft(m, { home: e.target.value })}
-              placeholder="-"
-              className="w-12 h-8 rounded-lg border border-white/10 bg-black/45 text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0 focus:border-[#D4AF37] focus:outline-none"
-            />
-          )}
+          {!m.isBye &&
+            (isAdmin ? (
+              <input
+                type="number"
+                min={0}
+                disabled={!isReady}
+                aria-label={`${m.matchCode} Team 1 score`}
+                value={d.home}
+                onChange={(e) => setDraft(m, { home: e.target.value })}
+                placeholder="-"
+                className="w-12 h-8 rounded-lg border border-white/10 bg-black/45 text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0 focus:border-[#D4AF37] focus:outline-none"
+              />
+            ) : (
+              <span className="w-11 h-8 rounded-lg border border-white/10 bg-black/45 inline-flex items-center justify-center font-mono text-xs font-bold text-white tabular-nums shrink-0">
+                {m.homeScore !== null ? m.homeScore : '-'}
+              </span>
+            ))}
         </div>
 
         {/* Away Team Row */}
@@ -615,18 +624,23 @@ export function KnockoutStageView({
               </span>
             )}
           </div>
-          {!m.isBye && (
-            <input
-              type="number"
-              min={0}
-              disabled={!isReady}
-              aria-label={`${m.matchCode} Team 2 score`}
-              value={d.away}
-              onChange={(e) => setDraft(m, { away: e.target.value })}
-              placeholder="-"
-              className="w-12 h-8 rounded-lg border border-white/10 bg-black/45 text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0 focus:border-[#D4AF37] focus:outline-none"
-            />
-          )}
+          {!m.isBye &&
+            (isAdmin ? (
+              <input
+                type="number"
+                min={0}
+                disabled={!isReady}
+                aria-label={`${m.matchCode} Team 2 score`}
+                value={d.away}
+                onChange={(e) => setDraft(m, { away: e.target.value })}
+                placeholder="-"
+                className="w-12 h-8 rounded-lg border border-white/10 bg-black/45 text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0 focus:border-[#D4AF37] focus:outline-none"
+              />
+            ) : (
+              <span className="w-11 h-8 rounded-lg border border-white/10 bg-black/45 inline-flex items-center justify-center font-mono text-xs font-bold text-white tabular-nums shrink-0">
+                {m.awayScore !== null ? m.awayScore : '-'}
+              </span>
+            ))}
         </div>
 
         {/* Qualification Path Labels */}
@@ -643,8 +657,8 @@ export function KnockoutStageView({
           </div>
         )}
 
-        {/* Match Result Status & Tiebreaker Controls */}
-        {isReady && (
+        {/* Match Result Status & Tiebreaker Controls (Admin Only) */}
+        {isAdmin && isReady && (
           <div className="pt-2 border-t border-white/[0.07] space-y-2">
             {(isTiedInput || d.tieBreakWinnerId || m.tieResolutionMethod) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -758,103 +772,121 @@ export function KnockoutStageView({
           )}
         </div>
 
-        {/* Playoff / Bracket Builder Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">Playoff Format</label>
-            <select
-              value={selectedFormat}
-              onChange={(e) =>
-                setSelectedFormat(e.target.value as KnockoutBracketFormat)
-              }
-              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
-            >
-              <option value="top4_playoff">ECC Top 4 Playoff (Q1 / Elim / Q2 / GF)</option>
-              <option value="single_elimination">Single Elimination</option>
-              <option value="double_elimination">Double Elimination</option>
-            </select>
-          </div>
+        {/* Playoff / Bracket Builder Bar (Admin Only) */}
+        {isAdmin ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Playoff Format</label>
+              <select
+                value={selectedFormat}
+                onChange={(e) =>
+                  setSelectedFormat(e.target.value as KnockoutBracketFormat)
+                }
+                className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
+              >
+                <option value="top4_playoff">ECC Top 4 Playoff (Q1 / Elim / Q2 / GF)</option>
+                <option value="single_elimination">Single Elimination</option>
+                <option value="double_elimination">Double Elimination</option>
+              </select>
+            </div>
 
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">Qualifying Source</label>
-            <select
-              value={sourceMode}
-              onChange={(e) =>
-                setSourceMode(e.target.value as 'standings' | 'groups' | 'teams' | 'lottery')
-              }
-              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
-            >
-              {teams.length >= 2 && (
-                <option value="standings">Points Table Standings (Top 4)</option>
-              )}
-              {groups.length > 0 && <option value="groups">Group Stage Qualifiers</option>}
-              {teams.length >= 2 && <option value="teams">Workspace Team List</option>}
-              {latestLotteryDraw && latestLotteryDraw.teams.length >= 2 && (
-                <option value="lottery">Latest Lottery Draw Teams</option>
-              )}
-            </select>
-          </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Qualifying Source</label>
+              <select
+                value={sourceMode}
+                onChange={(e) =>
+                  setSourceMode(e.target.value as 'standings' | 'groups' | 'teams' | 'lottery')
+                }
+                className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
+              >
+                {teams.length >= 2 && (
+                  <option value="standings">Points Table Standings (Top 4)</option>
+                )}
+                {groups.length > 0 && <option value="groups">Group Stage Qualifiers</option>}
+                {teams.length >= 2 && <option value="teams">Workspace Team List</option>}
+                {latestLotteryDraw && latestLotteryDraw.teams.length >= 2 && (
+                  <option value="lottery">Latest Lottery Draw Teams</option>
+                )}
+              </select>
+            </div>
 
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">Teams Count</label>
-            <select
-              value={selectedFormat === 'top4_playoff' ? 4 : teamCountLimit}
-              onChange={(e) => setTeamCountLimit(parseInt(e.target.value, 10) || 8)}
-              disabled={selectedFormat === 'top4_playoff' || sourceMode === 'groups'}
-              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white disabled:opacity-40"
-            >
-              <option value={4}>Top 4 Teams</option>
-              <option value={2}>2 Teams</option>
-              <option value={8}>Up to 8 Teams</option>
-              <option value={16}>Up to 16 Teams</option>
-              <option value={32}>Up to 32 Teams</option>
-              <option value={64}>Up to 64 Teams</option>
-            </select>
-          </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Teams Count</label>
+              <select
+                value={selectedFormat === 'top4_playoff' ? 4 : teamCountLimit}
+                onChange={(e) => setTeamCountLimit(parseInt(e.target.value, 10) || 8)}
+                disabled={selectedFormat === 'top4_playoff' || sourceMode === 'groups'}
+                className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white disabled:opacity-40"
+              >
+                <option value={4}>Top 4 Teams</option>
+                <option value={2}>2 Teams</option>
+                <option value={8}>Up to 8 Teams</option>
+                <option value={16}>Up to 16 Teams</option>
+                <option value={32}>Up to 32 Teams</option>
+                <option value={64}>Up to 64 Teams</option>
+              </select>
+            </div>
 
-          {selectedFormat === 'single_elimination' ? (
-            <label className="flex items-center gap-2 text-xs text-slate-200 py-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeThirdPlace}
-                onChange={(e) => setIncludeThirdPlace(e.target.checked)}
-                className="h-4 w-4 accent-[#D4AF37]"
-              />
-              <span>Include 3rd Place Match</span>
-            </label>
-          ) : (
-            <label className="flex items-center gap-2 text-xs text-slate-200 py-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={leagueCompletedConfirmed || allLeagueCompleted}
-                onChange={(e) => onToggleLeagueConfirmed(e.target.checked)}
-                className="h-4 w-4 accent-[#D4AF37]"
-              />
-              <span>League Completed Confirmed</span>
-            </label>
-          )}
-
-          <button
-            type="button"
-            onClick={handleBuildBracket}
-            className="w-full rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] px-4 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-          >
-            {selectedFormat === 'top4_playoff' &&
-            sourceMode === 'standings' &&
-            playableLeague.length > 0 &&
-            !leagueCompletedConfirmed &&
-            !allLeagueCompleted ? (
-              <Lock size={14} />
+            {selectedFormat === 'single_elimination' ? (
+              <label className="flex items-center gap-2 text-xs text-slate-200 py-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeThirdPlace}
+                  onChange={(e) => setIncludeThirdPlace(e.target.checked)}
+                  className="h-4 w-4 accent-[#D4AF37]"
+                />
+                <span>Include 3rd Place Match</span>
+              </label>
             ) : (
-              <GitBranch size={14} />
+              <label className="flex items-center gap-2 text-xs text-slate-200 py-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={leagueCompletedConfirmed || allLeagueCompleted}
+                  onChange={(e) => onToggleLeagueConfirmed(e.target.checked)}
+                  className="h-4 w-4 accent-[#D4AF37]"
+                />
+                <span>League Completed Confirmed</span>
+              </label>
             )}
-            <span>
-              {selectedFormat === 'top4_playoff'
-                ? 'Generate ECC Top 4 Playoff'
-                : 'Generate Bracket'}
-            </span>
-          </button>
-        </div>
+
+            <button
+              type="button"
+              onClick={handleBuildBracket}
+              className="w-full rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] px-4 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+            >
+              {selectedFormat === 'top4_playoff' &&
+              sourceMode === 'standings' &&
+              playableLeague.length > 0 &&
+              !leagueCompletedConfirmed &&
+              !allLeagueCompleted ? (
+                <Lock size={14} />
+              ) : (
+                <GitBranch size={14} />
+              )}
+              <span>
+                {selectedFormat === 'top4_playoff'
+                  ? 'Generate ECC Top 4 Playoff'
+                  : 'Generate Bracket'}
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <div className="flex items-center gap-2">
+              <Lock size={13} className="text-[#D4AF37] shrink-0" />
+              <span>Public Read-Only Bracket · Sign in as Admin to generate brackets or update playoff results.</span>
+            </div>
+            {onRequestAdminLogin && (
+              <button
+                type="button"
+                onClick={onRequestAdminLogin}
+                className="px-3 py-1.5 rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/15 text-[#F5D76E] font-semibold"
+              >
+                Admin Sign In
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Export Actions */}
         {knockoutMatches.length > 0 && (

@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CloudCheck,
+  Database,
+  Loader2,
+  Megaphone,
+  RefreshCw,
+} from 'lucide-react';
+import { AdminLoginModal } from './components/AdminLoginModal';
+import { AdminSettingsModal } from './components/AdminSettingsModal';
+import { AnnouncementsView } from './components/AnnouncementsView';
 import { FixtureGeneratorView } from './components/FixtureGeneratorView';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -11,8 +22,25 @@ import { LotteryResults } from './components/LotteryResults';
 import { MatchScheduleView } from './components/MatchScheduleView';
 import { PointsTableView } from './components/PointsTableView';
 import { TournamentResultsView } from './components/TournamentResultsView';
+import { DEFAULT_TOURNAMENT_CONFIG } from './constants/sports';
+import {
+  AdminSession,
+  fetchPublicDatabase,
+  GasAuthError,
+  hydrateStateFromSheets,
+  logoutAdmin,
+  syncAllSheets,
+  syncAnnouncementsSheet,
+  syncFixturesAndResultsSheets,
+  syncKnockoutSheet,
+  syncLotterySheet,
+  syncPlayersSheet,
+  syncSettingsSheet,
+  syncTeamsSheet,
+} from './services/gasApi';
 import { LotteryDraw, TournamentConfig } from './types/tournament';
 import {
+  Announcement,
   AppSection,
   FixtureConfig,
   FixtureMatch,
@@ -29,29 +57,14 @@ import {
   recalculateKnockoutProgression,
 } from './utils/fixtureEngine';
 import { parsePlayerLines, runAutomaticLottery } from './utils/lotteryEngine';
-import {
-  decodeDrawFromShareHash,
-  loadConfig,
-  loadDrawHistory,
-  loadLatestDraw,
-  loadPlayersText,
-  saveConfig,
-  saveDrawHistory,
-  saveLatestDraw,
-  savePlayersText,
-} from './utils/storage';
-import {
-  loadTournamentArchive,
-  loadTournamentWorkspace,
-  saveTournamentArchive,
-  saveTournamentWorkspace,
-} from './utils/tournamentStorage';
+import { decodeDrawFromShareHash } from './utils/storage';
+import { createDefaultWorkspace } from './utils/tournamentStorage';
 
 export default function App() {
-  const [config, setConfig] = useState<TournamentConfig>(() => loadConfig());
-  const [playersText, setPlayersText] = useState<string>(() => loadPlayersText());
-  const [currentDraw, setCurrentDraw] = useState<LotteryDraw | null>(() => loadLatestDraw());
-  const [history, setHistory] = useState<LotteryDraw[]>(() => loadDrawHistory());
+  const [config, setConfig] = useState<TournamentConfig>(DEFAULT_TOURNAMENT_CONFIG);
+  const [playersText, setPlayersText] = useState<string>('');
+  const [currentDraw, setCurrentDraw] = useState<LotteryDraw | null>(null);
+  const [history, setHistory] = useState<LotteryDraw[]>([]);
   const [activeView, setActiveView] = useState<'builder' | 'results'>('builder');
   const [activeSection, setActiveSection] = useState<AppSection>('lottery');
   const [isDrawing, setIsDrawing] = useState(false);
@@ -61,18 +74,78 @@ export default function App() {
   const [drawError, setDrawError] = useState<string | null>(null);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
-  // Tournament Fixture / Schedule / Points / Knockout Workspace
+  // Tournament Fixture / Schedule / Points / Knockout / Announcements State
   const [workspace, setWorkspace] = useState<TournamentWorkspace>(() =>
-    loadTournamentWorkspace()
+    createDefaultWorkspace()
   );
-  const [archive, setArchive] = useState<TournamentArchiveEntry[]>(() =>
-    loadTournamentArchive()
-  );
+  const [archive, setArchive] = useState<TournamentArchiveEntry[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+
+  // Backend Session (in-memory only), Loading & Sync Status
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [isLoadingCloud, setIsLoadingCloud] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncStatusLabel, setSyncStatusLabel] = useState<string | null>(null);
+  const [isDatabaseEmpty, setIsDatabaseEmpty] = useState(false);
+
+  const isAdmin = Boolean(adminSession?.token);
+  const playersDebounceRef = useRef<number | null>(null);
+  const settingsDebounceRef = useRef<number | null>(null);
 
   const tournamentProgress = useMemo(
     () => computeTournamentProgress(workspace),
     [workspace]
   );
+
+  const pinnedAnnouncement = useMemo(
+    () =>
+      announcements.find((a) => a.pinned || a.priority === 'urgent') ||
+      announcements[0] ||
+      null,
+    [announcements]
+  );
+
+  // Fetch live published state from Google Apps Script / Google Sheets
+  const loadFromBackend = useCallback(async () => {
+    setIsLoadingCloud(true);
+    setCloudError(null);
+    try {
+      const raw = await fetchPublicDatabase();
+      const hydrated = hydrateStateFromSheets(raw);
+
+      setConfig(hydrated.lotteryConfig);
+      setPlayersText(hydrated.playersText);
+      setHistory(hydrated.history);
+      setWorkspace(hydrated.workspace);
+      setArchive(hydrated.archive);
+      setAnnouncements(hydrated.announcements);
+      setIsDatabaseEmpty(hydrated.isDatabaseEmpty);
+
+      if (!window.location.hash.startsWith('#draw=')) {
+        setCurrentDraw(hydrated.currentDraw);
+        if (hydrated.currentDraw) {
+          setActiveView('results');
+        }
+      }
+    } catch (err) {
+      setCloudError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to load tournament data from Google Sheets.'
+      );
+    } finally {
+      setIsLoadingCloud(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFromBackend();
+  }, [loadFromBackend]);
 
   // Open shared URL hash draw (#draw=...) directly on Lottery Results page
   useEffect(() => {
@@ -93,41 +166,131 @@ export default function App() {
     return () => window.removeEventListener('hashchange', checkHash);
   }, []);
 
+  // Cleanup debounce timers on unmount
   useEffect(() => {
-    saveConfig(config);
-  }, [config]);
-
-  useEffect(() => {
-    savePlayersText(playersText);
-  }, [playersText]);
-
-  useEffect(() => {
-    saveLatestDraw(currentDraw);
-  }, [currentDraw]);
-
-  useEffect(() => {
-    saveDrawHistory(history);
-  }, [history]);
-
-  useEffect(() => {
-    saveTournamentWorkspace(workspace);
-  }, [workspace]);
-
-  useEffect(() => {
-    saveTournamentArchive(archive);
-  }, [archive]);
-
-  const commitDrawResult = useCallback((draw: LotteryDraw, animateTeams: boolean) => {
-    setCurrentDraw(draw);
-    setHistory((prev) => [draw, ...prev].slice(0, 30));
-    setPendingDraw(null);
-    setIsDrawing(false);
-    setRevealAnimate(animateTeams);
-    setJustCompletedDraw(true);
-    setActiveView('results');
-    setActiveSection('lottery');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return () => {
+      if (playersDebounceRef.current) window.clearTimeout(playersDebounceRef.current);
+      if (settingsDebounceRef.current) window.clearTimeout(settingsDebounceRef.current);
+    };
   }, []);
+
+  const flashSyncStatus = useCallback((label: string) => {
+    setSyncStatusLabel(label);
+    window.setTimeout(() => {
+      setSyncStatusLabel((curr) => (curr === label ? null : curr));
+    }, 2600);
+  }, []);
+
+  const runAdminMutation = useCallback(
+    async (fn: (token: string) => Promise<void>, successMessage?: string) => {
+      if (!adminSession?.token) {
+        setSessionNotice('Administrator login is required to modify tournament data.');
+        setLoginModalOpen(true);
+        return false;
+      }
+
+      setIsSyncing(true);
+      setSyncError(null);
+      try {
+        await fn(adminSession.token);
+        setIsDatabaseEmpty(false);
+        if (successMessage) flashSyncStatus(successMessage);
+        return true;
+      } catch (err) {
+        if (err instanceof GasAuthError) {
+          setAdminSession(null);
+          setSettingsModalOpen(false);
+          setSessionNotice(
+            'Your admin session expired or is unauthorized. Please sign in again.'
+          );
+          setLoginModalOpen(true);
+        } else {
+          setSyncError(
+            err instanceof Error
+              ? err.message
+              : 'Failed to save changes to Google Sheets.'
+          );
+        }
+        return false;
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [adminSession, flashSyncStatus]
+  );
+
+  const handleLoginSuccess = async (session: AdminSession) => {
+    setAdminSession(session);
+    setSessionNotice(null);
+    setSyncError(null);
+    setLoginModalOpen(false);
+    flashSyncStatus(`Signed in as ${session.username}`);
+    await loadFromBackend();
+  };
+
+  const handleLogout = async () => {
+    if (playersDebounceRef.current) window.clearTimeout(playersDebounceRef.current);
+    if (settingsDebounceRef.current) window.clearTimeout(settingsDebounceRef.current);
+    const token = adminSession?.token || '';
+    setAdminSession(null);
+    setSettingsModalOpen(false);
+    setSessionNotice(null);
+    if (token) {
+      await logoutAdmin(token);
+    }
+    flashSyncStatus('Signed out (Read-Only Mode)');
+  };
+
+  // Admin-only debounced persistence for Lottery Config & Players Text
+  const handleChangeLotteryConfig = (next: TournamentConfig) => {
+    if (!isAdmin) return;
+    setConfig(next);
+    if (settingsDebounceRef.current) window.clearTimeout(settingsDebounceRef.current);
+    settingsDebounceRef.current = window.setTimeout(() => {
+      void runAdminMutation(
+        (token) => syncSettingsSheet(token, next, workspace, archive),
+        'Settings saved'
+      );
+    }, 900);
+  };
+
+  const handleChangePlayersText = (nextText: string) => {
+    if (!isAdmin) return;
+    setPlayersText(nextText);
+    if (playersDebounceRef.current) window.clearTimeout(playersDebounceRef.current);
+    playersDebounceRef.current = window.setTimeout(() => {
+      void runAdminMutation(
+        (token) => syncPlayersSheet(token, nextText, config),
+        'Players synced'
+      );
+    }, 950);
+  };
+
+  const commitDrawResult = useCallback(
+    (draw: LotteryDraw, animateTeams: boolean) => {
+      const nextHistory = [draw, ...history].slice(0, 30);
+      setCurrentDraw(draw);
+      setHistory(nextHistory);
+      setPendingDraw(null);
+      setIsDrawing(false);
+      setRevealAnimate(animateTeams);
+      setJustCompletedDraw(true);
+      setActiveView('results');
+      setActiveSection('lottery');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (adminSession?.token) {
+        void runAdminMutation(async (token) => {
+          await Promise.all([
+            syncLotterySheet(token, nextHistory),
+            syncPlayersSheet(token, playersText, config),
+            syncSettingsSheet(token, config, workspace, archive),
+          ]);
+        }, 'Lottery draw saved to Google Sheets');
+      }
+    },
+    [history, adminSession, runAdminMutation, playersText, config, workspace, archive]
+  );
 
   const handleFinishAnimation = useCallback(() => {
     if (!pendingDraw) return;
@@ -140,7 +303,11 @@ export default function App() {
   }, [pendingDraw, commitDrawResult]);
 
   const executeDraw = () => {
-    if (isDrawing) return; // Prevent duplicate executions during active animation
+    if (!isAdmin) {
+      setLoginModalOpen(true);
+      return;
+    }
+    if (isDrawing) return;
     setDrawError(null);
     const names = parsePlayerLines(playersText);
     const { draw, error } = runAutomaticLottery(config, names);
@@ -149,7 +316,6 @@ export default function App() {
       return;
     }
 
-    // Store computed, verified draw BEFORE starting visualization
     setPendingDraw(draw);
     setIsDrawing(true);
     setJustCompletedDraw(false);
@@ -157,6 +323,10 @@ export default function App() {
   };
 
   const handleRedraw = () => {
+    if (!isAdmin) {
+      setLoginModalOpen(true);
+      return;
+    }
     if (isDrawing) return;
     const currentNames = parsePlayerLines(playersText);
     if (currentNames.length >= config.playersPerTeam) {
@@ -190,7 +360,7 @@ export default function App() {
   };
 
   const handleSendLotteryToFixtures = () => {
-    if (!currentDraw) return;
+    if (!isAdmin || !currentDraw) return;
     const importedTeams: TournamentTeam[] = currentDraw.teams.map((t, idx) => ({
       id: `team_${t.id}_${idx + 1}`,
       name: t.name,
@@ -198,57 +368,111 @@ export default function App() {
       groupId: 'grp_1',
     }));
 
-    setWorkspace((prev) => ({
-      ...prev,
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
       config: {
-        ...prev.config,
-        tournamentName: currentDraw.tournamentName || prev.config.tournamentName,
-        sportName: currentDraw.sportName || prev.config.sportName,
+        ...workspace.config,
+        tournamentName: currentDraw.tournamentName || workspace.config.tournamentName,
+        sportName: currentDraw.sportName || workspace.config.sportName,
       },
       teams: importedTeams,
       updatedAt: new Date().toISOString(),
-    }));
+    };
+
+    setWorkspace(nextWorkspace);
     setActiveSection('fixture_generator');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    void runAdminMutation(async (token) => {
+      await Promise.all([
+        syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
+        syncSettingsSheet(token, config, nextWorkspace, archive),
+      ]);
+    }, 'Teams synced to Google Sheets');
   };
 
   const handleUpdateWorkspaceConfig = (nextConfig: FixtureConfig) => {
-    setWorkspace((prev) => ({
-      ...prev,
+    if (!isAdmin) return;
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
       config: nextConfig,
       updatedAt: new Date().toISOString(),
-    }));
+    };
+    setWorkspace(nextWorkspace);
+
+    if (settingsDebounceRef.current) window.clearTimeout(settingsDebounceRef.current);
+    settingsDebounceRef.current = window.setTimeout(() => {
+      void runAdminMutation(async (token) => {
+        await Promise.all([
+          syncSettingsSheet(token, config, nextWorkspace, archive),
+          syncFixturesAndResultsSheets(token, nextWorkspace),
+        ]);
+      }, 'Tournament config saved');
+    }, 900);
+  };
+
+  const handleUpdateTeams = (nextTeams: TournamentTeam[]) => {
+    if (!isAdmin) return;
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
+      teams: nextTeams,
+      updatedAt: new Date().toISOString(),
+    };
+    setWorkspace(nextWorkspace);
+    void runAdminMutation(
+      (token) => syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
+      'Teams saved'
+    );
   };
 
   const handleUpdateMatch = (matchId: string, patch: Partial<FixtureMatch>) => {
-    setWorkspace((prev) => ({
-      ...prev,
-      leagueMatches: prev.leagueMatches.map((m) =>
+    if (!isAdmin) return;
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
+      leagueMatches: workspace.leagueMatches.map((m) =>
         m.id === matchId ? { ...m, ...patch } : m
       ),
       updatedAt: new Date().toISOString(),
-    }));
+    };
+    setWorkspace(nextWorkspace);
+
+    void runAdminMutation(
+      (token) => syncFixturesAndResultsSheets(token, nextWorkspace),
+      'Match result saved'
+    );
   };
 
   const handleUpdateKnockoutMatch = (matchId: string, patch: Partial<FixtureMatch>) => {
-    setWorkspace((prev) => {
-      const updated = prev.knockoutMatches.map((m) =>
-        m.id === matchId ? { ...m, ...patch } : m
-      );
-      return {
-        ...prev,
-        knockoutMatches: recalculateKnockoutProgression(updated),
-        updatedAt: new Date().toISOString(),
-      };
-    });
+    if (!isAdmin) return;
+    const updated = workspace.knockoutMatches.map((m) =>
+      m.id === matchId ? { ...m, ...patch } : m
+    );
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
+      knockoutMatches: recalculateKnockoutProgression(updated),
+      updatedAt: new Date().toISOString(),
+    };
+    setWorkspace(nextWorkspace);
+
+    void runAdminMutation(
+      (token) => syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
+      'Playoff result saved'
+    );
   };
 
   const handleToggleLeagueConfirmed = (confirmed: boolean) => {
-    setWorkspace((prev) => ({
-      ...prev,
+    if (!isAdmin) return;
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
       leagueCompletedConfirmed: confirmed,
       updatedAt: new Date().toISOString(),
-    }));
+    };
+    setWorkspace(nextWorkspace);
+
+    void runAdminMutation(
+      (token) => syncSettingsSheet(token, config, nextWorkspace, archive),
+      'Stage confirmation saved'
+    );
   };
 
   const handleQualifyToPlayoff = (
@@ -256,6 +480,7 @@ export default function App() {
     format: KnockoutBracketFormat,
     sourceLabel: string
   ) => {
+    if (!isAdmin) return;
     const bracket =
       format === 'top4_playoff'
         ? generateTop4PlayoffBracket(qualifiedTeams, workspace.config)
@@ -263,44 +488,133 @@ export default function App() {
         ? generateDoubleEliminationBracket(qualifiedTeams, workspace.config)
         : generateSingleEliminationBracket(qualifiedTeams, workspace.config);
 
-    setWorkspace((prev) => ({
-      ...prev,
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
       leagueCompletedConfirmed: true,
       knockoutMatches: bracket,
       knockoutFormat: format,
       knockoutSourceLabel: sourceLabel,
       updatedAt: new Date().toISOString(),
-    }));
+    };
+
+    setWorkspace(nextWorkspace);
     setActiveSection('knockout_stage');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    void runAdminMutation(async (token) => {
+      await Promise.all([
+        syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
+        syncSettingsSheet(token, config, nextWorkspace, archive),
+      ]);
+    }, 'ECC Playoff bracket saved');
   };
 
   const handleAddCustomMatch = (
     matchData: Omit<FixtureMatch, 'id' | 'matchNumber' | 'matchCode'>
   ) => {
-    setWorkspace((prev) => {
-      const nextNo = prev.leagueMatches.length + 1;
-      const newMatch: FixtureMatch = {
-        ...matchData,
-        id: `custom_${Date.now().toString(36)}_${nextNo}`,
-        matchNumber: nextNo,
-        matchCode: `M${String(nextNo).padStart(2, '0')}`,
-      };
-      return {
-        ...prev,
-        leagueMatches: [...prev.leagueMatches, newMatch],
-        updatedAt: new Date().toISOString(),
-      };
-    });
+    if (!isAdmin) return;
+    const nextNo = workspace.leagueMatches.length + 1;
+    const newMatch: FixtureMatch = {
+      ...matchData,
+      id: `custom_${Date.now().toString(36)}_${nextNo}`,
+      matchNumber: nextNo,
+      matchCode: `M${String(nextNo).padStart(2, '0')}`,
+    };
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
+      leagueMatches: [...workspace.leagueMatches, newMatch],
+      updatedAt: new Date().toISOString(),
+    };
+    setWorkspace(nextWorkspace);
+
+    void runAdminMutation(
+      (token) => syncFixturesAndResultsSheets(token, nextWorkspace),
+      'Custom match saved'
+    );
   };
 
   const handleSaveSnapshot = () => {
+    if (!isAdmin) return;
     const entry: TournamentArchiveEntry = {
       id: `arch_${Date.now().toString(36)}`,
       savedAt: new Date().toISOString(),
       workspace,
     };
-    setArchive((prev) => [entry, ...prev].slice(0, 25));
+    const nextArchive = [entry, ...archive].slice(0, 25);
+    setArchive(nextArchive);
+
+    void runAdminMutation(
+      (token) => syncSettingsSheet(token, config, workspace, nextArchive),
+      'Snapshot archived to Google Sheets'
+    );
+  };
+
+  const handleDeleteArchive = (id: string) => {
+    if (!isAdmin) return;
+    const nextArchive = archive.filter((item) => item.id !== id);
+    setArchive(nextArchive);
+
+    void runAdminMutation(
+      (token) => syncSettingsSheet(token, config, workspace, nextArchive),
+      'Snapshot deleted'
+    );
+  };
+
+  const handleDeleteDrawHistory = (id: string) => {
+    if (!isAdmin) return;
+    const nextHistory = history.filter((item) => item.id !== id);
+    setHistory(nextHistory);
+    if (currentDraw?.id === id) {
+      setCurrentDraw(nextHistory[0] || null);
+    }
+
+    void runAdminMutation(
+      (token) => syncLotterySheet(token, nextHistory),
+      'Lottery history updated'
+    );
+  };
+
+  const handleSaveAnnouncements = async (next: Announcement[]) => {
+    if (!isAdmin) return;
+    setAnnouncements(next);
+    await runAdminMutation(
+      (token) => syncAnnouncementsSheet(token, next),
+      'Announcements published'
+    );
+  };
+
+  const handleSaveSettingsModal = async (
+    nextLotteryCfg: TournamentConfig,
+    nextFixtureCfg: FixtureConfig
+  ) => {
+    if (!isAdmin) return;
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspace,
+      config: nextFixtureCfg,
+      updatedAt: new Date().toISOString(),
+    };
+    setConfig(nextLotteryCfg);
+    setWorkspace(nextWorkspace);
+
+    await runAdminMutation(
+      (token) => syncSettingsSheet(token, nextLotteryCfg, nextWorkspace, archive),
+      'Settings saved to Google Sheets'
+    );
+  };
+
+  const handleSyncAllNow = async () => {
+    await runAdminMutation(
+      (token) =>
+        syncAllSheets(token, {
+          lotteryConfig: config,
+          playersText,
+          history,
+          workspace,
+          archive,
+          announcements,
+        }),
+      'All 9 Google Sheets synced'
+    );
   };
 
   return (
@@ -319,6 +633,11 @@ export default function App() {
         historyCount={history.length}
         matchesCount={workspace.leagueMatches.filter((m) => !m.isBye).length}
         knockoutCount={workspace.knockoutMatches.filter((m) => !m.isBye).length}
+        announcementsCount={announcements.length}
+        isAdmin={isAdmin}
+        adminUsername={adminSession?.username}
+        isLoadingCloud={isLoadingCloud}
+        isSyncing={isSyncing}
         onSelectSection={(sec) => {
           setActiveSection(sec);
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -329,204 +648,363 @@ export default function App() {
           setActiveView(view);
         }}
         onOpenHistory={() => setHistoryModalOpen(true)}
+        onRefreshCloud={() => void loadFromBackend()}
+        onOpenAdminLogin={() => {
+          setSessionNotice(null);
+          setLoginModalOpen(true);
+        }}
+        onOpenAdminSettings={() => setSettingsModalOpen(true)}
+        onLogout={() => void handleLogout()}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-8 lg:py-10">
-        {activeSection === 'lottery' && (
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-8 lg:py-10 space-y-5">
+        {/* Global Backend Load / Sync / Announcement Notices */}
+        {cloudError && (
+          <div className="rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs sm:text-sm text-red-200">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={16} className="text-red-400 shrink-0" />
+              <span>{cloudError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadFromBackend()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-red-400/40 hover:bg-red-500/20 text-xs font-semibold self-start sm:self-auto"
+            >
+              <RefreshCw size={12} />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
+        {syncError && (
+          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs sm:text-sm text-amber-200">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={16} className="text-amber-400 shrink-0" />
+              <span>{syncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSyncError(null)}
+              className="px-3 py-1 rounded-lg border border-amber-400/40 text-xs font-semibold self-start sm:self-auto"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {syncStatusLabel && !syncError && (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.08] px-4 py-2 text-xs text-emerald-200 flex items-center gap-2">
+            <CloudCheck size={14} className="text-emerald-400 shrink-0" />
+            <span>{syncStatusLabel}</span>
+          </div>
+        )}
+
+        {/* Highlighted Pinned / Latest Announcement Strip */}
+        {pinnedAnnouncement && activeSection !== 'announcements' && (
+          <button
+            type="button"
+            onClick={() => setActiveSection('announcements')}
+            className="w-full text-left apple-glass-gold rounded-2xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[#D4AF37]/50 transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Megaphone size={15} className="text-[#F5D76E] shrink-0" />
+              <div className="min-w-0 truncate text-xs sm:text-sm">
+                <span className="font-semibold text-[#F5D76E] mr-2">
+                  {pinnedAnnouncement.title}:
+                </span>
+                <span className="text-slate-200">{pinnedAnnouncement.message}</span>
+              </div>
+            </div>
+            <span className="text-[11px] font-semibold text-[#F5D76E] whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+              <span>View</span>
+              <ArrowRight size={12} />
+            </span>
+          </button>
+        )}
+
+        {/* Initial Cloud Loading State */}
+        {isLoadingCloud ? (
+          <section className="apple-glass rounded-2xl p-10 text-center space-y-3">
+            <Loader2 size={30} className="mx-auto text-[#D4AF37] animate-spin" />
+            <h2 className="font-display text-lg font-semibold text-white">
+              Loading ECC Tournament Data...
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Fetching published players, lottery draws, schedules, standings, and announcements from Google Sheets.
+            </p>
+          </section>
+        ) : (
           <>
-            {isDrawing && pendingDraw ? (
-              <LotteryDrawStage
-                draw={pendingDraw}
-                onComplete={handleFinishAnimation}
-                onSkip={handleSkipAnimation}
-              />
-            ) : activeView === 'builder' ? (
-              <LotteryBuilder
-                config={config}
-                playersText={playersText}
-                isDrawing={isDrawing}
-                drawError={drawError}
-                onChangeConfig={setConfig}
-                onChangePlayersText={setPlayersText}
-                onRunLottery={executeDraw}
-                onSelectSection={(sec) => {
-                  setActiveSection(sec);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-              />
-            ) : currentDraw ? (
-              <div className="space-y-6">
-                <LotteryResults
-                  draw={currentDraw}
-                  isRedrawing={isDrawing}
-                  animateReveal={revealAnimate}
-                  justCompleted={justCompletedDraw}
-                  onRedraw={handleRedraw}
-                  onBackToSetup={() => {
-                    setJustCompletedDraw(false);
-                    setActiveView('builder');
+            {isDatabaseEmpty && !cloudError && activeSection === 'lottery' && !currentDraw && (
+              <section className="apple-glass rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-300">
+                  <Database size={16} className="text-[#D4AF37] shrink-0" />
+                  <span>
+                    The Google Sheets tournament database is currently empty.{' '}
+                    {isAdmin
+                      ? 'Add players, run the lottery, or configure fixtures to publish live data.'
+                      : 'An administrator can sign in to publish tournament players, draws, and fixtures.'}
+                  </span>
+                </div>
+              </section>
+            )}
+
+            {activeSection === 'lottery' && (
+              <>
+                {isDrawing && pendingDraw ? (
+                  <LotteryDrawStage
+                    draw={pendingDraw}
+                    onComplete={handleFinishAnimation}
+                    onSkip={handleSkipAnimation}
+                  />
+                ) : activeView === 'builder' ? (
+                  <LotteryBuilder
+                    config={config}
+                    playersText={playersText}
+                    isDrawing={isDrawing}
+                    drawError={drawError}
+                    isAdmin={isAdmin}
+                    hasPublishedDraw={Boolean(currentDraw)}
+                    onChangeConfig={handleChangeLotteryConfig}
+                    onChangePlayersText={handleChangePlayersText}
+                    onRunLottery={executeDraw}
+                    onSelectSection={(sec) => {
+                      setActiveSection(sec);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onViewPublishedResults={() => setActiveView('results')}
+                    onRequestAdminLogin={() => {
+                      setSessionNotice(null);
+                      setLoginModalOpen(true);
+                    }}
+                  />
+                ) : currentDraw ? (
+                  <div className="space-y-6">
+                    <LotteryResults
+                      draw={currentDraw}
+                      isRedrawing={isDrawing}
+                      isAdmin={isAdmin}
+                      animateReveal={revealAnimate}
+                      justCompleted={justCompletedDraw}
+                      onRedraw={handleRedraw}
+                      onBackToSetup={() => {
+                        setJustCompletedDraw(false);
+                        setActiveView('builder');
+                      }}
+                    />
+
+                    {isAdmin && (
+                      <section className="apple-glass-gold rounded-2xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                        <div>
+                          <h3 className="font-display text-sm sm:text-base font-semibold text-white">
+                            Ready to Schedule Matches for These {currentDraw.teams.length} Teams?
+                          </h3>
+                          <p className="text-xs text-slate-400 mt-0.5">
+                            Generate Round Robin, Group Stage, Points Table, or ECC Top 4 Playoff fixtures automatically using your drawn teams.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleSendLotteryToFixtures}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+                        >
+                          <span>Send Teams to Fixture Generator</span>
+                          <ArrowRight size={14} />
+                        </button>
+                      </section>
+                    )}
+                  </div>
+                ) : (
+                  <LotteryBuilder
+                    config={config}
+                    playersText={playersText}
+                    isDrawing={isDrawing}
+                    drawError={drawError}
+                    isAdmin={isAdmin}
+                    hasPublishedDraw={Boolean(currentDraw)}
+                    onChangeConfig={handleChangeLotteryConfig}
+                    onChangePlayersText={handleChangePlayersText}
+                    onRunLottery={executeDraw}
+                    onSelectSection={(sec) => {
+                      setActiveSection(sec);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onViewPublishedResults={() => setActiveView('results')}
+                    onRequestAdminLogin={() => {
+                      setSessionNotice(null);
+                      setLoginModalOpen(true);
+                    }}
+                  />
+                )}
+              </>
+            )}
+
+            {activeSection === 'fixture_generator' && (
+              <div className="animate-page-enter">
+                <FixtureGeneratorView
+                  config={workspace.config}
+                  teams={workspace.teams}
+                  groups={workspace.groups}
+                  leagueMatches={workspace.leagueMatches}
+                  latestLotteryDraw={currentDraw}
+                  isAdmin={isAdmin}
+                  onUpdateConfig={handleUpdateWorkspaceConfig}
+                  onUpdateTeams={handleUpdateTeams}
+                  onGenerateFixtures={(payload) => {
+                    if (!isAdmin) return;
+                    const nextWorkspace: TournamentWorkspace = {
+                      ...workspace,
+                      config: payload.config,
+                      teams: payload.teams,
+                      groups: payload.groups,
+                      leagueMatches: payload.leagueMatches,
+                      leagueCompletedConfirmed:
+                        payload.targetSection === 'match_schedule'
+                          ? false
+                          : workspace.leagueCompletedConfirmed,
+                      knockoutMatches:
+                        payload.knockoutMatches !== undefined
+                          ? payload.knockoutMatches
+                          : workspace.knockoutMatches,
+                      knockoutFormat: payload.knockoutFormat || workspace.knockoutFormat,
+                      knockoutSourceLabel:
+                        payload.knockoutSourceLabel || workspace.knockoutSourceLabel,
+                      updatedAt: new Date().toISOString(),
+                    };
+                    setWorkspace(nextWorkspace);
+                    setActiveSection(payload.targetSection);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+                    void runAdminMutation(async (token) => {
+                      await Promise.all([
+                        syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
+                        syncFixturesAndResultsSheets(token, nextWorkspace),
+                        syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
+                        syncSettingsSheet(token, config, nextWorkspace, archive),
+                      ]);
+                    }, 'Fixtures generated & saved to Google Sheets');
+                  }}
+                  onAddCustomMatch={handleAddCustomMatch}
+                  onRequestAdminLogin={() => {
+                    setSessionNotice(null);
+                    setLoginModalOpen(true);
                   }}
                 />
-
-                <section className="apple-glass-gold rounded-2xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                  <div>
-                    <h3 className="font-display text-sm sm:text-base font-semibold text-white">
-                      Ready to Schedule Matches for These {currentDraw.teams.length} Teams?
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Generate Round Robin, Group Stage, Points Table, or ECC Top 4 Playoff fixtures automatically using your drawn teams.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleSendLotteryToFixtures}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
-                  >
-                    <span>Send Teams to Fixture Generator</span>
-                    <ArrowRight size={14} />
-                  </button>
-                </section>
               </div>
-            ) : (
-              <LotteryBuilder
-                config={config}
-                playersText={playersText}
-                isDrawing={isDrawing}
-                drawError={drawError}
-                onChangeConfig={setConfig}
-                onChangePlayersText={setPlayersText}
-                onRunLottery={executeDraw}
-                onSelectSection={(sec) => {
-                  setActiveSection(sec);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+            )}
+
+            {activeSection === 'match_schedule' && (
+              <div className="animate-page-enter">
+                <MatchScheduleView
+                  config={workspace.config}
+                  groups={workspace.groups}
+                  matches={workspace.leagueMatches}
+                  isAdmin={isAdmin}
+                  onUpdateMatch={handleUpdateMatch}
+                  onGoToGenerator={() => setActiveSection('fixture_generator')}
+                  onGoToPointsTable={() => setActiveSection('points_table')}
+                  onRequestAdminLogin={() => {
+                    setSessionNotice(null);
+                    setLoginModalOpen(true);
+                  }}
+                />
+              </div>
+            )}
+
+            {activeSection === 'points_table' && (
+              <div className="animate-page-enter">
+                <PointsTableView
+                  config={workspace.config}
+                  teams={workspace.teams}
+                  groups={workspace.groups}
+                  leagueMatches={workspace.leagueMatches}
+                  leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
+                  progressSteps={tournamentProgress.steps}
+                  championName={tournamentProgress.championName}
+                  isAdmin={isAdmin}
+                  onUpdateConfig={handleUpdateWorkspaceConfig}
+                  onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
+                  onQualifyToPlayoff={handleQualifyToPlayoff}
+                  onGoToSchedule={() => setActiveSection('match_schedule')}
+                />
+              </div>
+            )}
+
+            {activeSection === 'knockout_stage' && (
+              <div className="animate-page-enter">
+                <KnockoutStageView
+                  config={workspace.config}
+                  teams={workspace.teams}
+                  groups={workspace.groups}
+                  leagueMatches={workspace.leagueMatches}
+                  leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
+                  knockoutMatches={workspace.knockoutMatches}
+                  knockoutFormat={workspace.knockoutFormat}
+                  knockoutSourceLabel={workspace.knockoutSourceLabel}
+                  progressSteps={tournamentProgress.steps}
+                  championName={tournamentProgress.championName}
+                  runnerUpName={tournamentProgress.runnerUpName}
+                  latestLotteryDraw={currentDraw}
+                  isAdmin={isAdmin}
+                  onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
+                  onGenerateBracket={(payload) => {
+                    if (!isAdmin) return;
+                    const nextWorkspace: TournamentWorkspace = {
+                      ...workspace,
+                      knockoutMatches: payload.matches,
+                      knockoutFormat: payload.format,
+                      knockoutSourceLabel: payload.sourceLabel,
+                      updatedAt: new Date().toISOString(),
+                    };
+                    setWorkspace(nextWorkspace);
+
+                    void runAdminMutation(async (token) => {
+                      await Promise.all([
+                        syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
+                        syncSettingsSheet(token, config, nextWorkspace, archive),
+                      ]);
+                    }, 'Playoff bracket saved to Google Sheets');
+                  }}
+                  onUpdateKnockoutMatch={handleUpdateKnockoutMatch}
+                  onRequestAdminLogin={() => {
+                    setSessionNotice(null);
+                    setLoginModalOpen(true);
+                  }}
+                />
+              </div>
+            )}
+
+            {activeSection === 'tournament_results' && (
+              <div className="animate-page-enter">
+                <TournamentResultsView
+                  workspace={workspace}
+                  progressSteps={tournamentProgress.steps}
+                  championName={tournamentProgress.championName}
+                  archive={archive}
+                  isAdmin={isAdmin}
+                  onSaveSnapshot={handleSaveSnapshot}
+                  onLoadArchive={(entry) => {
+                    setWorkspace(entry.workspace);
+                    setActiveSection('match_schedule');
+                  }}
+                  onDeleteArchive={handleDeleteArchive}
+                />
+              </div>
+            )}
+
+            {activeSection === 'announcements' && (
+              <AnnouncementsView
+                announcements={announcements}
+                isAdmin={isAdmin}
+                isSyncing={isSyncing}
+                onSaveAnnouncements={handleSaveAnnouncements}
+                onRequestAdminLogin={() => {
+                  setSessionNotice(null);
+                  setLoginModalOpen(true);
                 }}
               />
             )}
           </>
-        )}
-
-        {activeSection === 'fixture_generator' && (
-          <div className="animate-page-enter">
-            <FixtureGeneratorView
-              config={workspace.config}
-              teams={workspace.teams}
-              groups={workspace.groups}
-              leagueMatches={workspace.leagueMatches}
-              latestLotteryDraw={currentDraw}
-              onUpdateConfig={handleUpdateWorkspaceConfig}
-              onUpdateTeams={(nextTeams) =>
-                setWorkspace((prev) => ({
-                  ...prev,
-                  teams: nextTeams,
-                  updatedAt: new Date().toISOString(),
-                }))
-              }
-              onGenerateFixtures={(payload) => {
-                setWorkspace((prev) => ({
-                  ...prev,
-                  config: payload.config,
-                  teams: payload.teams,
-                  groups: payload.groups,
-                  leagueMatches: payload.leagueMatches,
-                  leagueCompletedConfirmed:
-                    payload.targetSection === 'match_schedule'
-                      ? false
-                      : prev.leagueCompletedConfirmed,
-                  knockoutMatches:
-                    payload.knockoutMatches !== undefined
-                      ? payload.knockoutMatches
-                      : prev.knockoutMatches,
-                  knockoutFormat: payload.knockoutFormat || prev.knockoutFormat,
-                  knockoutSourceLabel:
-                    payload.knockoutSourceLabel || prev.knockoutSourceLabel,
-                  updatedAt: new Date().toISOString(),
-                }));
-                setActiveSection(payload.targetSection);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onAddCustomMatch={handleAddCustomMatch}
-            />
-          </div>
-        )}
-
-        {activeSection === 'match_schedule' && (
-          <div className="animate-page-enter">
-            <MatchScheduleView
-              config={workspace.config}
-              groups={workspace.groups}
-              matches={workspace.leagueMatches}
-              onUpdateMatch={handleUpdateMatch}
-              onGoToGenerator={() => setActiveSection('fixture_generator')}
-              onGoToPointsTable={() => setActiveSection('points_table')}
-            />
-          </div>
-        )}
-
-        {activeSection === 'points_table' && (
-          <div className="animate-page-enter">
-            <PointsTableView
-              config={workspace.config}
-              teams={workspace.teams}
-              groups={workspace.groups}
-              leagueMatches={workspace.leagueMatches}
-              leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
-              progressSteps={tournamentProgress.steps}
-              championName={tournamentProgress.championName}
-              onUpdateConfig={handleUpdateWorkspaceConfig}
-              onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
-              onQualifyToPlayoff={handleQualifyToPlayoff}
-              onGoToSchedule={() => setActiveSection('match_schedule')}
-            />
-          </div>
-        )}
-
-        {activeSection === 'knockout_stage' && (
-          <div className="animate-page-enter">
-            <KnockoutStageView
-              config={workspace.config}
-              teams={workspace.teams}
-              groups={workspace.groups}
-              leagueMatches={workspace.leagueMatches}
-              leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
-              knockoutMatches={workspace.knockoutMatches}
-              knockoutFormat={workspace.knockoutFormat}
-              knockoutSourceLabel={workspace.knockoutSourceLabel}
-              progressSteps={tournamentProgress.steps}
-              championName={tournamentProgress.championName}
-              runnerUpName={tournamentProgress.runnerUpName}
-              latestLotteryDraw={currentDraw}
-              onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
-              onGenerateBracket={(payload) =>
-                setWorkspace((prev) => ({
-                  ...prev,
-                  knockoutMatches: payload.matches,
-                  knockoutFormat: payload.format,
-                  knockoutSourceLabel: payload.sourceLabel,
-                  updatedAt: new Date().toISOString(),
-                }))
-              }
-              onUpdateKnockoutMatch={handleUpdateKnockoutMatch}
-            />
-          </div>
-        )}
-
-        {activeSection === 'tournament_results' && (
-          <div className="animate-page-enter">
-            <TournamentResultsView
-              workspace={workspace}
-              progressSteps={tournamentProgress.steps}
-              championName={tournamentProgress.championName}
-              archive={archive}
-              onSaveSnapshot={handleSaveSnapshot}
-              onLoadArchive={(entry) => {
-                setWorkspace(entry.workspace);
-                setActiveSection('match_schedule');
-              }}
-              onDeleteArchive={(id) =>
-                setArchive((prev) => prev.filter((item) => item.id !== id))
-              }
-            />
-          </div>
         )}
       </main>
 
@@ -535,6 +1013,7 @@ export default function App() {
       <HistoryModal
         open={historyModalOpen}
         history={history}
+        isAdmin={isAdmin}
         onClose={() => setHistoryModalOpen(false)}
         onOpenDraw={(draw) => {
           setCurrentDraw(draw);
@@ -543,7 +1022,25 @@ export default function App() {
           setActiveView('results');
           setActiveSection('lottery');
         }}
-        onDeleteDraw={(id) => setHistory((prev) => prev.filter((item) => item.id !== id))}
+        onDeleteDraw={handleDeleteDrawHistory}
+      />
+
+      <AdminLoginModal
+        open={loginModalOpen}
+        sessionNotice={sessionNotice}
+        onClose={() => setLoginModalOpen(false)}
+        onLoginSuccess={(session) => void handleLoginSuccess(session)}
+      />
+
+      <AdminSettingsModal
+        open={settingsModalOpen && isAdmin}
+        lotteryConfig={config}
+        fixtureConfig={workspace.config}
+        isSyncing={isSyncing}
+        onClose={() => setSettingsModalOpen(false)}
+        onSaveSettings={handleSaveSettingsModal}
+        onSyncAll={handleSyncAllNow}
+        onRefreshFromCloud={loadFromBackend}
       />
     </div>
   );

@@ -31,6 +31,7 @@ interface TournamentResultsViewProps {
   progressSteps: TournamentStageStep[];
   championName: string | null;
   archive: TournamentArchiveEntry[];
+  isAdmin: boolean;
   onSaveSnapshot: () => void;
   onLoadArchive: (entry: TournamentArchiveEntry) => void;
   onDeleteArchive: (id: string) => void;
@@ -41,6 +42,7 @@ export function TournamentResultsView({
   progressSteps,
   championName,
   archive,
+  isAdmin,
   onSaveSnapshot,
   onLoadArchive,
   onDeleteArchive,
@@ -142,14 +144,16 @@ export function TournamentResultsView({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSave}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-semibold text-[#F5D76E] transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
-          >
-            {savedNotice ? <Check size={14} className="text-emerald-400" /> : <Archive size={14} />}
-            <span>{savedNotice ? 'Saved to Archive' : 'Save Tournament Snapshot'}</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleSave}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-semibold text-[#F5D76E] transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              {savedNotice ? <Check size={14} className="text-emerald-400" /> : <Archive size={14} />}
+              <span>{savedNotice ? 'Saved to Archive' : 'Save Tournament Snapshot'}</span>
+            </button>
+          )}
         </div>
 
         {/* Podium Cards */}
@@ -327,12 +331,14 @@ export function TournamentResultsView({
           <h2 className="font-display text-base font-semibold text-white">
             Saved Tournament Snapshots ({archive.length})
           </h2>
-          <span className="text-xs text-slate-400">Stored locally in browser</span>
+          <span className="text-xs text-slate-400">Synced with Google Sheets</span>
         </div>
 
         {archive.length === 0 ? (
           <div className="py-6 text-center text-xs text-slate-400">
-            No tournament snapshots saved yet. Click "Save Tournament Snapshot" above to archive this tournament.
+            {isAdmin
+              ? 'No tournament snapshots saved yet. Click "Save Tournament Snapshot" above to archive this tournament.'
+              : 'No archived tournament snapshots published yet.'}
           </div>
         ) : (
           <div className="divide-y divide-white/[0.06] border border-white/[0.08] rounded-xl bg-black/30">
@@ -359,14 +365,16 @@ export function TournamentResultsView({
                     <FolderOpen size={13} />
                     <span>Load</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteArchive(entry.id)}
-                    aria-label="Delete archived tournament"
-                    className="p-1.5 rounded-xl border border-white/10 text-slate-400 hover:border-red-500/50 hover:text-red-400 transition-colors"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteArchive(entry.id)}
+                      aria-label="Delete archived tournament"
+                      className="p-1.5 rounded-xl border border-white/10 text-slate-400 hover:border-red-500/50 hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

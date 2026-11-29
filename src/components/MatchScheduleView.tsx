@@ -6,6 +6,7 @@ import {
   Edit3,
   FileText,
   Image as ImageIcon,
+  Lock,
   RotateCcw,
   Save,
   Share2,
@@ -27,9 +28,11 @@ interface MatchScheduleViewProps {
   config: FixtureConfig;
   groups: TournamentGroup[];
   matches: FixtureMatch[];
+  isAdmin: boolean;
   onUpdateMatch: (matchId: string, patch: Partial<FixtureMatch>) => void;
   onGoToGenerator: () => void;
   onGoToPointsTable: () => void;
+  onRequestAdminLogin?: () => void;
 }
 
 const STATUS_OPTIONS: MatchStatus[] = [
@@ -52,9 +55,11 @@ export function MatchScheduleView({
   config,
   groups,
   matches,
+  isAdmin,
   onUpdateMatch,
   onGoToGenerator,
   onGoToPointsTable,
+  onRequestAdminLogin,
 }: MatchScheduleViewProps) {
   const [layoutMode, setLayoutMode] = useState<'rounds' | 'cards' | 'groups'>(
     groups.length > 0 ? 'groups' : 'rounds'
@@ -228,15 +233,30 @@ export function MatchScheduleView({
           No Match Schedule Generated Yet
         </h1>
         <p className="text-sm text-slate-400 max-w-md mx-auto">
-          Go to Fixture Generator to select Round Robin, Group Stage, League, or Custom matches for your teams.
+          {isAdmin
+            ? 'Go to Fixture Generator to select Round Robin, Group Stage, League, or Custom matches for your teams.'
+            : 'Match fixtures have not been published yet. An administrator can sign in to generate and publish the schedule.'}
         </p>
-        <button
-          type="button"
-          onClick={onGoToGenerator}
-          className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98]"
-        >
-          Open Fixture Generator
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={onGoToGenerator}
+            className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98]"
+          >
+            Open Fixture Generator
+          </button>
+        ) : (
+          onRequestAdminLogin && (
+            <button
+              type="button"
+              onClick={onRequestAdminLogin}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 text-[#F5D76E] text-xs font-semibold transition-all"
+            >
+              <Lock size={13} />
+              <span>Admin Sign In</span>
+            </button>
+          )
+        )}
       </section>
     );
   }
@@ -431,7 +451,7 @@ export function MatchScheduleView({
                         >
                           {m.status}
                         </span>
-                        {!m.isBye && (
+                        {isAdmin && !m.isBye && (
                           <button
                             type="button"
                             onClick={() =>
@@ -447,7 +467,7 @@ export function MatchScheduleView({
                     </div>
 
                     {/* Editable Schedule Metadata Row */}
-                    {isEditingMeta && (
+                    {isAdmin && isEditingMeta && (
                       <div className="apple-subcard grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl p-3">
                         <input
                           type="date"
@@ -493,25 +513,39 @@ export function MatchScheduleView({
                           </div>
 
                           <div className="flex items-center gap-1.5">
-                            <input
-                              type="number"
-                              min={0}
-                              aria-label={`${m.homeTeamName} score`}
-                              value={draft.home}
-                              onChange={(e) => setDraft(m, { home: e.target.value })}
-                              placeholder="-"
-                              className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
-                            />
-                            <span className="font-mono text-xs text-slate-500">:</span>
-                            <input
-                              type="number"
-                              min={0}
-                              aria-label={`${m.awayTeamName} score`}
-                              value={draft.away}
-                              onChange={(e) => setDraft(m, { away: e.target.value })}
-                              placeholder="-"
-                              className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
-                            />
+                            {isAdmin ? (
+                              <>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  aria-label={`${m.homeTeamName} score`}
+                                  value={draft.home}
+                                  onChange={(e) => setDraft(m, { home: e.target.value })}
+                                  placeholder="-"
+                                  className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                                />
+                                <span className="font-mono text-xs text-slate-500">:</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  aria-label={`${m.awayTeamName} score`}
+                                  value={draft.away}
+                                  onChange={(e) => setDraft(m, { away: e.target.value })}
+                                  placeholder="-"
+                                  className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                                />
+                              </>
+                            ) : (
+                              <>
+                                <span className="w-11 h-9 rounded-xl border border-white/10 bg-black/40 inline-flex items-center justify-center font-mono text-sm font-bold text-white tabular-nums">
+                                  {m.homeScore !== null ? m.homeScore : '-'}
+                                </span>
+                                <span className="font-mono text-xs text-slate-500">:</span>
+                                <span className="w-11 h-9 rounded-xl border border-white/10 bg-black/40 inline-flex items-center justify-center font-mono text-sm font-bold text-white tabular-nums">
+                                  {m.awayScore !== null ? m.awayScore : '-'}
+                                </span>
+                              </>
+                            )}
                           </div>
 
                           <div
@@ -525,45 +559,47 @@ export function MatchScheduleView({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-                          <select
-                            aria-label="Match status"
-                            value={draft.status}
-                            onChange={(e) =>
-                              setDraft(m, { status: e.target.value as MatchStatus })
-                            }
-                            className="rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
-                          >
-                            {STATUS_OPTIONS.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
+                        {isAdmin && (
+                          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                            <select
+                              aria-label="Match status"
+                              value={draft.status}
+                              onChange={(e) =>
+                                setDraft(m, { status: e.target.value as MatchStatus })
+                              }
+                              className="rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
+                            >
+                              {STATUS_OPTIONS.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
 
-                          <button
-                            type="button"
-                            onClick={() => handleSaveMatchResult(m)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
-                          >
-                            <Save size={13} />
-                            <span>Save Result</span>
-                          </button>
-
-                          {(m.status === 'Completed' ||
-                            m.homeScore !== null ||
-                            m.awayScore !== null) && (
                             <button
                               type="button"
-                              onClick={() => handleResetMatch(m)}
-                              title="Reset Match"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
+                              onClick={() => handleSaveMatchResult(m)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
                             >
-                              <RotateCcw size={12} />
-                              <span>Reset</span>
+                              <Save size={13} />
+                              <span>Save Result</span>
                             </button>
-                          )}
-                        </div>
+
+                            {(m.status === 'Completed' ||
+                              m.homeScore !== null ||
+                              m.awayScore !== null) && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetMatch(m)}
+                                title="Reset Match"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
+                              >
+                                <RotateCcw size={12} />
+                                <span>Reset</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>

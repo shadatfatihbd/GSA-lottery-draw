@@ -6,6 +6,7 @@ import { exportDrawToPdf } from '../utils/pdfExport';
 interface HistoryModalProps {
   open: boolean;
   history: LotteryDraw[];
+  isAdmin?: boolean;
   onClose: () => void;
   onOpenDraw: (draw: LotteryDraw) => void;
   onDeleteDraw: (id: string) => void;
@@ -14,6 +15,7 @@ interface HistoryModalProps {
 export function HistoryModal({
   open,
   history,
+  isAdmin = false,
   onClose,
   onOpenDraw,
   onDeleteDraw,
@@ -34,7 +36,7 @@ export function HistoryModal({
               Saved Lottery Draws ({history.length})
             </h2>
             <p className="text-xs text-slate-400">
-              Re-open or export previous lottery results stored in your browser.
+              Re-open or export published lottery draw results.
             </p>
           </div>
           <button
@@ -103,15 +105,17 @@ export function HistoryModal({
                   >
                     <ImageIcon size={14} />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteDraw(item.id)}
-                    title="Delete saved draw"
-                    aria-label="Delete saved draw"
-                    className="p-2 rounded-xl border border-white/10 text-slate-400 hover:border-red-500/50 hover:text-red-400 transition-colors"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteDraw(item.id)}
+                      title="Delete saved draw"
+                      aria-label="Delete saved draw"
+                      className="p-2 rounded-xl border border-white/10 text-slate-400 hover:border-red-500/50 hover:text-red-400 transition-colors"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))

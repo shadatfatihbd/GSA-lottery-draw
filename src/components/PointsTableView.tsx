@@ -38,6 +38,7 @@ interface PointsTableViewProps {
   leagueCompletedConfirmed: boolean;
   progressSteps: TournamentStageStep[];
   championName: string | null;
+  isAdmin: boolean;
   onUpdateConfig: (next: FixtureConfig) => void;
   onToggleLeagueConfirmed: (confirmed: boolean) => void;
   onQualifyToPlayoff: (
@@ -56,6 +57,7 @@ export function PointsTableView({
   leagueCompletedConfirmed,
   progressSteps,
   championName,
+  isAdmin,
   onUpdateConfig,
   onToggleLeagueConfirmed,
   onQualifyToPlayoff,
@@ -200,26 +202,28 @@ export function PointsTableView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowRules((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
-            >
-              <SlidersHorizontal size={13} />
-              <span>Scoring Rules</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowRules((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
+              >
+                <SlidersHorizontal size={13} />
+                <span>Scoring Rules</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onGoToSchedule}
               className="px-3.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
             >
-              Enter Match Scores
+              {isAdmin ? 'Enter Match Scores' : 'View Match Schedule'}
             </button>
           </div>
         </div>
 
         {/* Adjustable Scoring Rules Bar */}
-        {showRules && (
+        {isAdmin && showRules && (
           <div className="apple-subcard rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div>
               <label className="block text-slate-400 mb-1">Win Points</label>
@@ -397,31 +401,40 @@ export function PointsTableView({
         </div>
 
         {/* Admin Confirmation Gate */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-white/[0.08]">
-          <label className="inline-flex items-center gap-2.5 text-xs sm:text-sm text-slate-200 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={leagueCompletedConfirmed || allLeagueMatchesDone}
-              onChange={(e) => onToggleLeagueConfirmed(e.target.checked)}
-              className="h-4 w-4 accent-[#D4AF37]"
-            />
-            <span>
-              {allLeagueMatchesDone
-                ? 'All League / Group Stage Matches Completed (Confirm Top 4 Standings)'
-                : 'Confirm League / Group Stage Completed & Lock Top 4 Qualification'}
-            </span>
-          </label>
+        {isAdmin ? (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-white/[0.08]">
+            <label className="inline-flex items-center gap-2.5 text-xs sm:text-sm text-slate-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={leagueCompletedConfirmed || allLeagueMatchesDone}
+                onChange={(e) => onToggleLeagueConfirmed(e.target.checked)}
+                className="h-4 w-4 accent-[#D4AF37]"
+              />
+              <span>
+                {allLeagueMatchesDone
+                  ? 'All League / Group Stage Matches Completed (Confirm Top 4 Standings)'
+                  : 'Confirm League / Group Stage Completed & Lock Top 4 Qualification'}
+              </span>
+            </label>
 
-          <button
-            type="button"
-            onClick={handleGenerateTop4Playoff}
-            disabled={!canLaunchTop4}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-40 disabled:cursor-not-allowed text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
-          >
-            {canLaunchTop4 ? <CheckCircle2 size={15} /> : <Lock size={15} />}
-            <span>Generate ECC Top 4 Playoff Bracket</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleGenerateTop4Playoff}
+              disabled={!canLaunchTop4}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-40 disabled:cursor-not-allowed text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              {canLaunchTop4 ? <CheckCircle2 size={15} /> : <Lock size={15} />}
+              <span>Generate ECC Top 4 Playoff Bracket</span>
+            </button>
+          </div>
+        ) : (
+          <div className="pt-2 border-t border-white/[0.08] flex items-center gap-2 text-xs text-slate-400">
+            <Lock size={13} className="text-[#D4AF37] shrink-0" />
+            <span>
+              Standings update automatically from official match results. Admin login is required to modify scoring rules or launch Playoffs.
+            </span>
+          </div>
+        )}
 
         {qualificationNotice && (
           <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   Layers,
+  Lock,
   Plus,
   Shuffle,
   Sparkles,
@@ -38,6 +39,7 @@ interface FixtureGeneratorViewProps {
   groups: TournamentGroup[];
   leagueMatches: FixtureMatch[];
   latestLotteryDraw: LotteryDraw | null;
+  isAdmin: boolean;
   onUpdateConfig: (next: FixtureConfig) => void;
   onUpdateTeams: (teams: TournamentTeam[]) => void;
   onGenerateFixtures: (payload: {
@@ -51,6 +53,7 @@ interface FixtureGeneratorViewProps {
     targetSection: 'match_schedule' | 'knockout_stage';
   }) => void;
   onAddCustomMatch: (match: Omit<FixtureMatch, 'id' | 'matchNumber' | 'matchCode'>) => void;
+  onRequestAdminLogin?: () => void;
 }
 
 const FORMAT_OPTIONS: Array<{
@@ -96,10 +99,12 @@ export function FixtureGeneratorView({
   groups,
   leagueMatches,
   latestLotteryDraw,
+  isAdmin,
   onUpdateConfig,
   onUpdateTeams,
   onGenerateFixtures,
   onAddCustomMatch,
+  onRequestAdminLogin,
 }: FixtureGeneratorViewProps) {
   const [newTeamName, setNewTeamName] = useState('');
   const [bulkTeamsText, setBulkTeamsText] = useState('');
@@ -404,26 +409,115 @@ export function FixtureGeneratorView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {latestLotteryDraw && (
-            <button
-              type="button"
-              onClick={handleImportFromLottery}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
-            >
-              <Download size={14} />
-              <span>Import {latestLotteryDraw.teams.length} Lottery Teams</span>
-            </button>
+          {isAdmin ? (
+            <>
+              {latestLotteryDraw && (
+                <button
+                  type="button"
+                  onClick={handleImportFromLottery}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
+                >
+                  <Download size={14} />
+                  <span>Import {latestLotteryDraw.teams.length} Lottery Teams</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleLoadSampleTeams}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
+              >
+                <Sparkles size={14} className="text-[#D4AF37]" />
+                <span>Load 8 Sample Teams</span>
+              </button>
+            </>
+          ) : (
+            onRequestAdminLogin && (
+              <button
+                type="button"
+                onClick={onRequestAdminLogin}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 text-[#F5D76E] text-xs font-semibold transition-all whitespace-nowrap"
+              >
+                <Lock size={13} />
+                <span>Read-Only · Admin Sign In</span>
+              </button>
+            )
           )}
-          <button
-            type="button"
-            onClick={handleLoadSampleTeams}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
-          >
-            <Sparkles size={14} className="text-[#D4AF37]" />
-            <span>Load 8 Sample Teams</span>
-          </button>
         </div>
       </section>
+
+      {!isAdmin && (
+        <div className="space-y-5">
+          <section className="apple-glass rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+              <h2 className="font-display text-base font-semibold text-white">
+                Published Tournament Configuration
+              </h2>
+              <span className="font-mono text-xs text-[#F5D76E]">
+                {FORMAT_OPTIONS.find((f) => f.id === config.fixtureFormat)?.label || config.fixtureFormat}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="apple-subcard rounded-xl p-3">
+                <div className="text-slate-400">Tournament</div>
+                <div className="mt-1 font-semibold text-white truncate">{config.tournamentName}</div>
+              </div>
+              <div className="apple-subcard rounded-xl p-3">
+                <div className="text-slate-400">Sport</div>
+                <div className="mt-1 font-semibold text-[#F5D76E] truncate">{config.sportName}</div>
+              </div>
+              <div className="apple-subcard rounded-xl p-3">
+                <div className="text-slate-400">Venue</div>
+                <div className="mt-1 font-semibold text-white truncate">{config.defaultVenue}</div>
+              </div>
+              <div className="apple-subcard rounded-xl p-3">
+                <div className="text-slate-400">Points (W/D/L)</div>
+                <div className="mt-1 font-mono font-semibold text-white">
+                  {config.pointRules.win} / {config.pointRules.draw} / {config.pointRules.loss}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="apple-glass rounded-2xl p-5 sm:p-6 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
+                <Users size={16} className="text-[#D4AF37]" />
+                <span>Participating Teams ({teams.length})</span>
+              </h2>
+              <span className="text-xs text-slate-400">Read-Only</span>
+            </div>
+            {teams.length === 0 ? (
+              <div className="py-8 text-center text-xs sm:text-sm text-slate-400">
+                No teams published yet. Sign in as administrator to import lottery teams or configure fixtures.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                {teams.map((t, i) => (
+                  <div
+                    key={t.id}
+                    className="apple-subcard rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-xs text-slate-500">
+                        #{String(i + 1).padStart(2, '0')}
+                      </span>
+                      <span className="font-medium text-white truncate">{t.name}</span>
+                    </div>
+                    {groups.length > 0 && t.groupId && (
+                      <span className="font-mono text-[11px] text-[#F5D76E] shrink-0">
+                        {groups.find((g) => g.id === t.groupId)?.name || ''}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {isAdmin && (
+      <>
 
       {notice && (
         <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm text-emerald-200 flex items-center gap-2">
@@ -1034,6 +1128,8 @@ export function FixtureGeneratorView({
           </span>
         </button>
       </section>
+      </>
+      )}
     </div>
   );
 }
