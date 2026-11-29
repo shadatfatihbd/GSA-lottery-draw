@@ -15,6 +15,7 @@ import { FixtureGeneratorView } from './components/FixtureGeneratorView';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HistoryModal } from './components/HistoryModal';
+import { HomePage } from './components/HomePage';
 import { KnockoutStageView } from './components/KnockoutStageView';
 import { LotteryBuilder } from './components/LotteryBuilder';
 import { LotteryDrawStage } from './components/LotteryDrawStage';
@@ -22,6 +23,7 @@ import { LotteryResults } from './components/LotteryResults';
 import { MatchScheduleView } from './components/MatchScheduleView';
 import { PointsTableView } from './components/PointsTableView';
 import { TournamentResultsView } from './components/TournamentResultsView';
+import { DEFAULT_BOARD_MEMBERS } from './constants/boardMembers';
 import { DEFAULT_TOURNAMENT_CONFIG } from './constants/sports';
 import {
   AdminSession,
@@ -42,6 +44,7 @@ import { LotteryDraw, TournamentConfig } from './types/tournament';
 import {
   Announcement,
   AppSection,
+  BoardMember,
   FixtureConfig,
   FixtureMatch,
   KnockoutBracketFormat,
@@ -66,7 +69,7 @@ export default function App() {
   const [currentDraw, setCurrentDraw] = useState<LotteryDraw | null>(null);
   const [history, setHistory] = useState<LotteryDraw[]>([]);
   const [activeView, setActiveView] = useState<'builder' | 'results'>('builder');
-  const [activeSection, setActiveSection] = useState<AppSection>('lottery');
+  const [activeSection, setActiveSection] = useState<AppSection>('home');
   const [isDrawing, setIsDrawing] = useState(false);
   const [pendingDraw, setPendingDraw] = useState<LotteryDraw | null>(null);
   const [revealAnimate, setRevealAnimate] = useState(false);
@@ -74,17 +77,22 @@ export default function App() {
   const [drawError, setDrawError] = useState<string | null>(null);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
-  // Tournament Fixture / Schedule / Points / Knockout / Announcements State
+  // Tournament Fixture / Schedule / Points / Knockout / Announcements / ECC Board State
   const [workspace, setWorkspace] = useState<TournamentWorkspace>(() =>
     createDefaultWorkspace()
   );
   const [archive, setArchive] = useState<TournamentArchiveEntry[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [boardMembers, setBoardMembers] = useState<BoardMember[]>(
+    DEFAULT_BOARD_MEMBERS
+  );
 
   // Backend Session (in-memory only), Loading & Sync Status
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'tournament' | 'board'>('tournament');
+  const [focusBoardSlot, setFocusBoardSlot] = useState<number | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [isLoadingCloud, setIsLoadingCloud] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -124,6 +132,7 @@ export default function App() {
       setWorkspace(hydrated.workspace);
       setArchive(hydrated.archive);
       setAnnouncements(hydrated.announcements);
+      setBoardMembers(hydrated.boardMembers);
       setIsDatabaseEmpty(hydrated.isDatabaseEmpty);
 
       if (!window.location.hash.startsWith('#draw=')) {
@@ -248,7 +257,7 @@ export default function App() {
     if (settingsDebounceRef.current) window.clearTimeout(settingsDebounceRef.current);
     settingsDebounceRef.current = window.setTimeout(() => {
       void runAdminMutation(
-        (token) => syncSettingsSheet(token, next, workspace, archive),
+        (token) => syncSettingsSheet(token, next, workspace, archive, boardMembers),
         'Settings saved'
       );
     }, 900);
@@ -284,12 +293,21 @@ export default function App() {
           await Promise.all([
             syncLotterySheet(token, nextHistory),
             syncPlayersSheet(token, playersText, config),
-            syncSettingsSheet(token, config, workspace, archive),
+            syncSettingsSheet(token, config, workspace, archive, boardMembers),
           ]);
         }, 'Lottery draw saved to Google Sheets');
       }
     },
-    [history, adminSession, runAdminMutation, playersText, config, workspace, archive]
+    [
+      history,
+      adminSession,
+      runAdminMutation,
+      playersText,
+      config,
+      workspace,
+      archive,
+      boardMembers,
+    ]
   );
 
   const handleFinishAnimation = useCallback(() => {
@@ -386,7 +404,7 @@ export default function App() {
     void runAdminMutation(async (token) => {
       await Promise.all([
         syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
-        syncSettingsSheet(token, config, nextWorkspace, archive),
+        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
       ]);
     }, 'Teams synced to Google Sheets');
   };
@@ -404,7 +422,7 @@ export default function App() {
     settingsDebounceRef.current = window.setTimeout(() => {
       void runAdminMutation(async (token) => {
         await Promise.all([
-          syncSettingsSheet(token, config, nextWorkspace, archive),
+          syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
           syncFixturesAndResultsSheets(token, nextWorkspace),
         ]);
       }, 'Tournament config saved');
@@ -470,7 +488,7 @@ export default function App() {
     setWorkspace(nextWorkspace);
 
     void runAdminMutation(
-      (token) => syncSettingsSheet(token, config, nextWorkspace, archive),
+      (token) => syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
       'Stage confirmation saved'
     );
   };
@@ -504,7 +522,7 @@ export default function App() {
     void runAdminMutation(async (token) => {
       await Promise.all([
         syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
-        syncSettingsSheet(token, config, nextWorkspace, archive),
+        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
       ]);
     }, 'ECC Playoff bracket saved');
   };
@@ -544,7 +562,8 @@ export default function App() {
     setArchive(nextArchive);
 
     void runAdminMutation(
-      (token) => syncSettingsSheet(token, config, workspace, nextArchive),
+      (token) =>
+        syncSettingsSheet(token, config, workspace, nextArchive, boardMembers),
       'Snapshot archived to Google Sheets'
     );
   };
@@ -555,7 +574,8 @@ export default function App() {
     setArchive(nextArchive);
 
     void runAdminMutation(
-      (token) => syncSettingsSheet(token, config, workspace, nextArchive),
+      (token) =>
+        syncSettingsSheet(token, config, workspace, nextArchive, boardMembers),
       'Snapshot deleted'
     );
   };
@@ -597,8 +617,25 @@ export default function App() {
     setWorkspace(nextWorkspace);
 
     await runAdminMutation(
-      (token) => syncSettingsSheet(token, nextLotteryCfg, nextWorkspace, archive),
+      (token) =>
+        syncSettingsSheet(
+          token,
+          nextLotteryCfg,
+          nextWorkspace,
+          archive,
+          boardMembers
+        ),
       'Settings saved to Google Sheets'
+    );
+  };
+
+  const handleSaveBoardMembers = async (nextMembers: BoardMember[]) => {
+    if (!isAdmin) return;
+    setBoardMembers(nextMembers);
+    await runAdminMutation(
+      (token) =>
+        syncSettingsSheet(token, config, workspace, archive, nextMembers),
+      'ECC Board members saved to Google Sheets'
     );
   };
 
@@ -612,19 +649,84 @@ export default function App() {
           workspace,
           archive,
           announcements,
+          boardMembers,
         }),
       'All 9 Google Sheets synced'
     );
   };
 
+  const isHome = activeSection === 'home';
+
   return (
     <div
-      className="min-h-screen flex flex-col bg-[#05070E] text-slate-100 overflow-x-clip"
-      style={{
-        backgroundImage:
-          'radial-gradient(ellipse 85% 42% at 50% -8%, rgba(28, 48, 92, 0.34), transparent 72%)',
-      }}
+      className={
+        isHome
+          ? 'min-h-screen flex flex-col bg-white text-[#0A192F] overflow-x-clip'
+          : 'min-h-screen flex flex-col bg-[#05070E] text-slate-100 overflow-x-clip'
+      }
+      style={
+        isHome
+          ? undefined
+          : {
+              backgroundImage:
+                'radial-gradient(ellipse 85% 42% at 50% -8%, rgba(28, 48, 92, 0.34), transparent 72%)',
+            }
+      }
     >
+      {isHome ? (
+        <>
+          {(syncStatusLabel || syncError) && (
+            <div className="fixed bottom-4 right-4 z-40 max-w-sm">
+              {syncError ? (
+                <div className="rounded-xl border border-amber-300 bg-white px-4 py-2.5 shadow-lg text-xs text-amber-900 flex items-center justify-between gap-3">
+                  <span>{syncError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSyncError(null)}
+                    className="font-semibold text-amber-700 hover:underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-emerald-200 bg-white px-4 py-2.5 shadow-lg text-xs text-emerald-800 flex items-center gap-2">
+                  <CloudCheck size={14} className="text-emerald-600 shrink-0" />
+                  <span>{syncStatusLabel}</span>
+                </div>
+              )}
+            </div>
+          )}
+          <HomePage
+            boardMembers={boardMembers}
+            announcements={announcements}
+            isAdmin={isAdmin}
+            adminUsername={adminSession?.username}
+            isLoadingCloud={isLoadingCloud}
+            cloudError={cloudError}
+            onNavigateSection={(sec) => {
+              setActiveSection(sec);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onRefreshCloud={() => void loadFromBackend()}
+            onOpenAdminLogin={() => {
+              setSessionNotice(null);
+              setLoginModalOpen(true);
+            }}
+            onOpenBoardManager={(focusSlot) => {
+              setSettingsTab('board');
+              setFocusBoardSlot(focusSlot ?? 1);
+              setSettingsModalOpen(true);
+            }}
+            onOpenAdminSettings={() => {
+              setSettingsTab('tournament');
+              setFocusBoardSlot(null);
+              setSettingsModalOpen(true);
+            }}
+            onLogout={() => void handleLogout()}
+          />
+        </>
+      ) : (
+        <>
       <Header
         activeSection={activeSection}
         lotteryView={activeView}
@@ -653,7 +755,11 @@ export default function App() {
           setSessionNotice(null);
           setLoginModalOpen(true);
         }}
-        onOpenAdminSettings={() => setSettingsModalOpen(true)}
+        onOpenAdminSettings={() => {
+          setSettingsTab('tournament');
+          setFocusBoardSlot(null);
+          setSettingsModalOpen(true);
+        }}
         onLogout={() => void handleLogout()}
       />
 
@@ -880,7 +986,7 @@ export default function App() {
                         syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
                         syncFixturesAndResultsSheets(token, nextWorkspace),
                         syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
-                        syncSettingsSheet(token, config, nextWorkspace, archive),
+                        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
                       ]);
                     }, 'Fixtures generated & saved to Google Sheets');
                   }}
@@ -961,7 +1067,7 @@ export default function App() {
                     void runAdminMutation(async (token) => {
                       await Promise.all([
                         syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
-                        syncSettingsSheet(token, config, nextWorkspace, archive),
+                        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
                       ]);
                     }, 'Playoff bracket saved to Google Sheets');
                   }}
@@ -1009,6 +1115,8 @@ export default function App() {
       </main>
 
       <Footer />
+        </>
+      )}
 
       <HistoryModal
         open={historyModalOpen}
@@ -1036,9 +1144,13 @@ export default function App() {
         open={settingsModalOpen && isAdmin}
         lotteryConfig={config}
         fixtureConfig={workspace.config}
+        boardMembers={boardMembers}
+        initialTab={settingsTab}
+        focusBoardSlot={focusBoardSlot}
         isSyncing={isSyncing}
         onClose={() => setSettingsModalOpen(false)}
         onSaveSettings={handleSaveSettingsModal}
+        onSaveBoardMembers={handleSaveBoardMembers}
         onSyncAll={handleSyncAllNow}
         onRefreshFromCloud={loadFromBackend}
       />

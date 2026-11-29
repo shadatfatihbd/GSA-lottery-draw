@@ -4,7 +4,6 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
-  Trophy,
 } from 'lucide-react';
 import { AppSection } from '../types/tournamentSystem';
 
@@ -31,6 +30,7 @@ interface HeaderProps {
 }
 
 const NAV_ITEMS: Array<{ id: AppSection; label: string }> = [
+  { id: 'home', label: 'Home' },
   { id: 'lottery', label: 'Lottery' },
   { id: 'fixture_generator', label: 'Fixture Generator' },
   { id: 'match_schedule', label: 'Match Schedule' },
@@ -67,13 +67,16 @@ export function Header({
         {/* Brand Wordmark */}
         <button
           type="button"
-          onClick={() => onSelectSection('lottery')}
+          onClick={() => onSelectSection('home')}
           className="flex items-center gap-2 sm:gap-2.5 text-left min-w-0 shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-lg"
         >
-          <span className="px-2 py-0.5 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/12 font-mono text-[11px] sm:text-xs font-bold tracking-widest text-[#F5D76E] shrink-0">
-            ECC
+          <span className="w-10 h-9 sm:w-11 sm:h-10 rounded-xl bg-white p-0.5 border border-[#D4AF37]/50 shadow-[0_4px_14px_-4px_rgba(212,175,55,0.35)] flex items-center justify-center shrink-0 overflow-hidden">
+            <img
+              src="/assets/aistudio/file_000000005f0481faa61dace43004da16_72f569ec.png"
+              alt="ECC LD Tournament Logo"
+              className="w-full h-full object-contain"
+            />
           </span>
-          <Trophy size={16} className="text-[#D4AF37] shrink-0 hidden sm:block" />
           <div className="min-w-0">
             <div className="font-display text-[13px] min-[380px]:text-sm sm:text-base font-semibold tracking-tight text-white truncate">
               <span className="sm:hidden">ECC Tournament</span>

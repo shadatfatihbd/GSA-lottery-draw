@@ -1,3 +1,7 @@
+import {
+  BOARD_MEMBERS_SCHEMA_VERSION,
+  mergeBoardMembersWithDefaults,
+} from '../constants/boardMembers';
 import { DEFAULT_TOURNAMENT_CONFIG } from '../constants/sports';
 import {
   LotteryDraw,
@@ -11,6 +15,7 @@ import {
 import {
   Announcement,
   AnnouncementPriority,
+  BoardMember,
   FixtureConfig,
   FixtureFormat,
   FixtureMatch,
@@ -77,6 +82,7 @@ export interface HydratedBackendState {
   workspace: TournamentWorkspace;
   archive: TournamentArchiveEntry[];
   announcements: Announcement[];
+  boardMembers: BoardMember[];
   isDatabaseEmpty: boolean;
 }
 
@@ -711,6 +717,33 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
   const knockoutMatches = parseMatchesFromRows(raw.Knockout, 'knockout');
   const archive = safeJsonParse<TournamentArchiveEntry[]>(settingsMap.get('archiveJson'), []);
   const announcements = parseAnnouncementsFromRows(raw.Announcements);
+  const savedBoard = safeJsonParse<Partial<BoardMember>[] | null>(
+    settingsMap.get('boardMembersJson'),
+    null
+  );
+  const hydratedBoardWithPhotos = (savedBoard || []).map((item) => {
+    const slotNum = typeof item?.slot === 'number' ? item.slot : undefined;
+    const perSlotPhoto = slotNum ? settingsMap.get(`boardPhoto_${slotNum}`) : undefined;
+    return {
+      ...item,
+      photoUrl:
+        typeof perSlotPhoto === 'string' && perSlotPhoto.trim()
+          ? perSlotPhoto.trim()
+          : item.photoUrl || '',
+    };
+  });
+  // Also apply any boardPhoto_<slot> entries even if boardMembersJson has not been saved yet
+  for (let slot = 1; slot <= 25; slot += 1) {
+    const photo = settingsMap.get(`boardPhoto_${slot}`);
+    if (photo && !hydratedBoardWithPhotos.some((b) => b.slot === slot)) {
+      hydratedBoardWithPhotos.push({ slot, photoUrl: photo.trim() });
+    }
+  }
+  const boardSchemaVersion = settingsMap.get('boardMembersSchemaVersion');
+  const boardMembers = mergeBoardMembersWithDefaults(
+    hydratedBoardWithPhotos.length > 0 ? hydratedBoardWithPhotos : null,
+    boardSchemaVersion
+  );
 
   const defaultWs = createDefaultWorkspace(fixtureConfig.tournamentName, fixtureConfig.sportName);
   const workspace: TournamentWorkspace = {
@@ -747,6 +780,7 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
     workspace,
     archive,
     announcements,
+    boardMembers,
     isDatabaseEmpty,
   };
 }
@@ -924,7 +958,8 @@ export function serializeAnnouncementsRows(announcements: Announcement[]): Sheet
 export function serializeSettingsRows(
   lotteryConfig: TournamentConfig,
   workspace: TournamentWorkspace,
-  archive: TournamentArchiveEntry[]
+  archive: TournamentArchiveEntry[],
+  boardMembers?: BoardMember[]
 ): SheetRow[] {
   const entries: Array<[string, string | number | boolean]> = [
     ['lotteryTournamentName', lotteryConfig.tournamentName],
@@ -958,6 +993,26 @@ export function serializeSettingsRows(
     ['knockoutSourceLabel', workspace.knockoutSourceLabel],
     ['groupsJson', JSON.stringify(workspace.groups)],
     ['archiveJson', JSON.stringify(archive.slice(0, 20))],
+    ...(boardMembers && boardMembers.length > 0
+      ? [
+          ['boardMembersSchemaVersion', BOARD_MEMBERS_SCHEMA_VERSION] as [string, string],
+          [
+            'boardMembersJson',
+            JSON.stringify(
+              boardMembers.map(({ slot, id, name, designation, isReserved }) => ({
+                slot,
+                id,
+                name,
+                designation,
+                isReserved: Boolean(isReserved),
+              }))
+            ),
+          ] as [string, string],
+          ...boardMembers
+            .filter((m) => Boolean(m.photoUrl && m.photoUrl.trim()))
+            .map((m) => [`boardPhoto_${m.slot}`, m.photoUrl.trim()] as [string, string]),
+        ]
+      : []),
     ['updatedAt', workspace.updatedAt || new Date().toISOString()],
   ];
 
@@ -1029,12 +1084,13 @@ export async function syncSettingsSheet(
   token: string,
   lotteryConfig: TournamentConfig,
   workspace: TournamentWorkspace,
-  archive: TournamentArchiveEntry[]
+  archive: TournamentArchiveEntry[],
+  boardMembers?: BoardMember[]
 ): Promise<void> {
   await writeSheet(
     token,
     'Settings',
-    serializeSettingsRows(lotteryConfig, workspace, archive),
+    serializeSettingsRows(lotteryConfig, workspace, archive, boardMembers),
     'replace'
   );
 }
@@ -1048,6 +1104,7 @@ export async function syncAllSheets(
     workspace: TournamentWorkspace;
     archive: TournamentArchiveEntry[];
     announcements: Announcement[];
+    boardMembers?: BoardMember[];
   }
 ): Promise<void> {
   await Promise.all([
@@ -1057,6 +1114,12 @@ export async function syncAllSheets(
     syncFixturesAndResultsSheets(token, state.workspace),
     syncKnockoutSheet(token, state.workspace.knockoutMatches),
     syncAnnouncementsSheet(token, state.announcements),
-    syncSettingsSheet(token, state.lotteryConfig, state.workspace, state.archive),
+    syncSettingsSheet(
+      token,
+      state.lotteryConfig,
+      state.workspace,
+      state.archive,
+      state.boardMembers
+    ),
   ]);
 }

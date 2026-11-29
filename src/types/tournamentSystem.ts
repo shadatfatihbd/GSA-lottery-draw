@@ -1,4 +1,5 @@
 export type AppSection =
+  | 'home'
   | 'lottery'
   | 'fixture_generator'
   | 'match_schedule'
@@ -192,4 +193,13 @@ export interface Announcement {
   createdAt: string;
   updatedAt?: string;
   author?: string;
+}
+
+export interface BoardMember {
+  slot: number;
+  id: string;
+  name: string;
+  designation: string;
+  photoUrl: string;
+  isReserved?: boolean;
 }
