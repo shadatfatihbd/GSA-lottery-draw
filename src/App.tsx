@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { FixtureGeneratorView } from './components/FixtureGeneratorView';
 import { Footer } from './components/Footer';
@@ -6,6 +6,7 @@ import { Header } from './components/Header';
 import { HistoryModal } from './components/HistoryModal';
 import { KnockoutStageView } from './components/KnockoutStageView';
 import { LotteryBuilder } from './components/LotteryBuilder';
+import { LotteryDrawStage } from './components/LotteryDrawStage';
 import { LotteryResults } from './components/LotteryResults';
 import { MatchScheduleView } from './components/MatchScheduleView';
 import { PointsTableView } from './components/PointsTableView';
@@ -54,6 +55,9 @@ export default function App() {
   const [activeView, setActiveView] = useState<'builder' | 'results'>('builder');
   const [activeSection, setActiveSection] = useState<AppSection>('lottery');
   const [isDrawing, setIsDrawing] = useState(false);
+  const [pendingDraw, setPendingDraw] = useState<LotteryDraw | null>(null);
+  const [revealAnimate, setRevealAnimate] = useState(false);
+  const [justCompletedDraw, setJustCompletedDraw] = useState(false);
   const [drawError, setDrawError] = useState<string | null>(null);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
 
@@ -77,6 +81,8 @@ export default function App() {
         const decoded = decodeDrawFromShareHash(window.location.hash);
         if (decoded) {
           setCurrentDraw(decoded);
+          setRevealAnimate(false);
+          setJustCompletedDraw(false);
           setActiveView('results');
           setActiveSection('lottery');
         }
@@ -111,7 +117,30 @@ export default function App() {
     saveTournamentArchive(archive);
   }, [archive]);
 
-  const executeDraw = (switchToResults: boolean) => {
+  const commitDrawResult = useCallback((draw: LotteryDraw, animateTeams: boolean) => {
+    setCurrentDraw(draw);
+    setHistory((prev) => [draw, ...prev].slice(0, 30));
+    setPendingDraw(null);
+    setIsDrawing(false);
+    setRevealAnimate(animateTeams);
+    setJustCompletedDraw(true);
+    setActiveView('results');
+    setActiveSection('lottery');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleFinishAnimation = useCallback(() => {
+    if (!pendingDraw) return;
+    commitDrawResult(pendingDraw, true);
+  }, [pendingDraw, commitDrawResult]);
+
+  const handleSkipAnimation = useCallback(() => {
+    if (!pendingDraw) return;
+    commitDrawResult(pendingDraw, false);
+  }, [pendingDraw, commitDrawResult]);
+
+  const executeDraw = () => {
+    if (isDrawing) return; // Prevent duplicate executions during active animation
     setDrawError(null);
     const names = parsePlayerLines(playersText);
     const { draw, error } = runAutomaticLottery(config, names);
@@ -120,22 +149,18 @@ export default function App() {
       return;
     }
 
+    // Store computed, verified draw BEFORE starting visualization
+    setPendingDraw(draw);
     setIsDrawing(true);
-    window.setTimeout(() => {
-      setCurrentDraw(draw);
-      setHistory((prev) => [draw, ...prev].slice(0, 30));
-      setIsDrawing(false);
-      if (switchToResults) {
-        setActiveView('results');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    }, 450);
+    setJustCompletedDraw(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleRedraw = () => {
+    if (isDrawing) return;
     const currentNames = parsePlayerLines(playersText);
     if (currentNames.length >= config.playersPerTeam) {
-      executeDraw(true);
+      executeDraw();
       return;
     }
 
@@ -144,8 +169,7 @@ export default function App() {
         ...currentDraw.teams.flatMap((t) => t.players.map((p) => p.name)),
         ...currentDraw.reservePlayers.map((p) => p.name),
       ];
-      setIsDrawing(true);
-      const { draw } = runAutomaticLottery(
+      const { draw, error } = runAutomaticLottery(
         {
           ...config,
           tournamentName: currentDraw.tournamentName,
@@ -154,13 +178,14 @@ export default function App() {
         },
         recoveredNames
       );
-      window.setTimeout(() => {
-        if (draw) {
-          setCurrentDraw(draw);
-          setHistory((prev) => [draw, ...prev].slice(0, 30));
-        }
-        setIsDrawing(false);
-      }, 450);
+      if (error || !draw) {
+        setDrawError(error || 'Unable to re-draw lottery.');
+        return;
+      }
+      setPendingDraw(draw);
+      setIsDrawing(true);
+      setJustCompletedDraw(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -279,11 +304,18 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#060911] text-slate-100">
+    <div
+      className="min-h-screen flex flex-col bg-[#05070E] text-slate-100 overflow-x-clip"
+      style={{
+        backgroundImage:
+          'radial-gradient(ellipse 85% 42% at 50% -8%, rgba(28, 48, 92, 0.34), transparent 72%)',
+      }}
+    >
       <Header
         activeSection={activeSection}
         lotteryView={activeView}
         hasDraw={Boolean(currentDraw)}
+        isDrawing={isDrawing}
         historyCount={history.length}
         matchesCount={workspace.leagueMatches.filter((m) => !m.isBye).length}
         knockoutCount={workspace.knockoutMatches.filter((m) => !m.isBye).length}
@@ -291,14 +323,24 @@ export default function App() {
           setActiveSection(sec);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onSelectLotteryView={setActiveView}
+        onSelectLotteryView={(view) => {
+          setJustCompletedDraw(false);
+          setRevealAnimate(false);
+          setActiveView(view);
+        }}
         onOpenHistory={() => setHistoryModalOpen(true)}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-8 lg:py-10">
         {activeSection === 'lottery' && (
           <>
-            {activeView === 'builder' ? (
+            {isDrawing && pendingDraw ? (
+              <LotteryDrawStage
+                draw={pendingDraw}
+                onComplete={handleFinishAnimation}
+                onSkip={handleSkipAnimation}
+              />
+            ) : activeView === 'builder' ? (
               <LotteryBuilder
                 config={config}
                 playersText={playersText}
@@ -306,30 +348,39 @@ export default function App() {
                 drawError={drawError}
                 onChangeConfig={setConfig}
                 onChangePlayersText={setPlayersText}
-                onRunLottery={() => executeDraw(true)}
+                onRunLottery={executeDraw}
+                onSelectSection={(sec) => {
+                  setActiveSection(sec);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
               />
             ) : currentDraw ? (
               <div className="space-y-6">
                 <LotteryResults
                   draw={currentDraw}
                   isRedrawing={isDrawing}
+                  animateReveal={revealAnimate}
+                  justCompleted={justCompletedDraw}
                   onRedraw={handleRedraw}
-                  onBackToSetup={() => setActiveView('builder')}
+                  onBackToSetup={() => {
+                    setJustCompletedDraw(false);
+                    setActiveView('builder');
+                  }}
                 />
 
-                <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <section className="apple-glass-gold rounded-2xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
-                    <h3 className="font-display text-sm sm:text-base font-bold text-white">
+                    <h3 className="font-display text-sm sm:text-base font-semibold text-white">
                       Ready to Schedule Matches for These {currentDraw.teams.length} Teams?
                     </h3>
-                    <p className="text-xs text-slate-400">
-                      Generate Round Robin, Group Stage, Points Table, or Knockout fixtures automatically using your drawn teams.
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Generate Round Robin, Group Stage, Points Table, or ECC Top 4 Playoff fixtures automatically using your drawn teams.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleSendLotteryToFixtures}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-extrabold uppercase tracking-wide whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
                   >
                     <span>Send Teams to Fixture Generator</span>
                     <ArrowRight size={14} />
@@ -344,124 +395,138 @@ export default function App() {
                 drawError={drawError}
                 onChangeConfig={setConfig}
                 onChangePlayersText={setPlayersText}
-                onRunLottery={() => executeDraw(true)}
+                onRunLottery={executeDraw}
+                onSelectSection={(sec) => {
+                  setActiveSection(sec);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
               />
             )}
           </>
         )}
 
         {activeSection === 'fixture_generator' && (
-          <FixtureGeneratorView
-            config={workspace.config}
-            teams={workspace.teams}
-            groups={workspace.groups}
-            leagueMatches={workspace.leagueMatches}
-            latestLotteryDraw={currentDraw}
-            onUpdateConfig={handleUpdateWorkspaceConfig}
-            onUpdateTeams={(nextTeams) =>
-              setWorkspace((prev) => ({
-                ...prev,
-                teams: nextTeams,
-                updatedAt: new Date().toISOString(),
-              }))
-            }
-            onGenerateFixtures={(payload) => {
-              setWorkspace((prev) => ({
-                ...prev,
-                config: payload.config,
-                teams: payload.teams,
-                groups: payload.groups,
-                leagueMatches: payload.leagueMatches,
-                leagueCompletedConfirmed:
-                  payload.targetSection === 'match_schedule'
-                    ? false
-                    : prev.leagueCompletedConfirmed,
-                knockoutMatches:
-                  payload.knockoutMatches !== undefined
-                    ? payload.knockoutMatches
-                    : prev.knockoutMatches,
-                knockoutFormat: payload.knockoutFormat || prev.knockoutFormat,
-                knockoutSourceLabel:
-                  payload.knockoutSourceLabel || prev.knockoutSourceLabel,
-                updatedAt: new Date().toISOString(),
-              }));
-              setActiveSection(payload.targetSection);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onAddCustomMatch={handleAddCustomMatch}
-          />
+          <div className="animate-page-enter">
+            <FixtureGeneratorView
+              config={workspace.config}
+              teams={workspace.teams}
+              groups={workspace.groups}
+              leagueMatches={workspace.leagueMatches}
+              latestLotteryDraw={currentDraw}
+              onUpdateConfig={handleUpdateWorkspaceConfig}
+              onUpdateTeams={(nextTeams) =>
+                setWorkspace((prev) => ({
+                  ...prev,
+                  teams: nextTeams,
+                  updatedAt: new Date().toISOString(),
+                }))
+              }
+              onGenerateFixtures={(payload) => {
+                setWorkspace((prev) => ({
+                  ...prev,
+                  config: payload.config,
+                  teams: payload.teams,
+                  groups: payload.groups,
+                  leagueMatches: payload.leagueMatches,
+                  leagueCompletedConfirmed:
+                    payload.targetSection === 'match_schedule'
+                      ? false
+                      : prev.leagueCompletedConfirmed,
+                  knockoutMatches:
+                    payload.knockoutMatches !== undefined
+                      ? payload.knockoutMatches
+                      : prev.knockoutMatches,
+                  knockoutFormat: payload.knockoutFormat || prev.knockoutFormat,
+                  knockoutSourceLabel:
+                    payload.knockoutSourceLabel || prev.knockoutSourceLabel,
+                  updatedAt: new Date().toISOString(),
+                }));
+                setActiveSection(payload.targetSection);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onAddCustomMatch={handleAddCustomMatch}
+            />
+          </div>
         )}
 
         {activeSection === 'match_schedule' && (
-          <MatchScheduleView
-            config={workspace.config}
-            groups={workspace.groups}
-            matches={workspace.leagueMatches}
-            onUpdateMatch={handleUpdateMatch}
-            onGoToGenerator={() => setActiveSection('fixture_generator')}
-            onGoToPointsTable={() => setActiveSection('points_table')}
-          />
+          <div className="animate-page-enter">
+            <MatchScheduleView
+              config={workspace.config}
+              groups={workspace.groups}
+              matches={workspace.leagueMatches}
+              onUpdateMatch={handleUpdateMatch}
+              onGoToGenerator={() => setActiveSection('fixture_generator')}
+              onGoToPointsTable={() => setActiveSection('points_table')}
+            />
+          </div>
         )}
 
         {activeSection === 'points_table' && (
-          <PointsTableView
-            config={workspace.config}
-            teams={workspace.teams}
-            groups={workspace.groups}
-            leagueMatches={workspace.leagueMatches}
-            leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
-            progressSteps={tournamentProgress.steps}
-            championName={tournamentProgress.championName}
-            onUpdateConfig={handleUpdateWorkspaceConfig}
-            onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
-            onQualifyToPlayoff={handleQualifyToPlayoff}
-            onGoToSchedule={() => setActiveSection('match_schedule')}
-          />
+          <div className="animate-page-enter">
+            <PointsTableView
+              config={workspace.config}
+              teams={workspace.teams}
+              groups={workspace.groups}
+              leagueMatches={workspace.leagueMatches}
+              leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
+              progressSteps={tournamentProgress.steps}
+              championName={tournamentProgress.championName}
+              onUpdateConfig={handleUpdateWorkspaceConfig}
+              onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
+              onQualifyToPlayoff={handleQualifyToPlayoff}
+              onGoToSchedule={() => setActiveSection('match_schedule')}
+            />
+          </div>
         )}
 
         {activeSection === 'knockout_stage' && (
-          <KnockoutStageView
-            config={workspace.config}
-            teams={workspace.teams}
-            groups={workspace.groups}
-            leagueMatches={workspace.leagueMatches}
-            leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
-            knockoutMatches={workspace.knockoutMatches}
-            knockoutFormat={workspace.knockoutFormat}
-            knockoutSourceLabel={workspace.knockoutSourceLabel}
-            progressSteps={tournamentProgress.steps}
-            championName={tournamentProgress.championName}
-            runnerUpName={tournamentProgress.runnerUpName}
-            latestLotteryDraw={currentDraw}
-            onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
-            onGenerateBracket={(payload) =>
-              setWorkspace((prev) => ({
-                ...prev,
-                knockoutMatches: payload.matches,
-                knockoutFormat: payload.format,
-                knockoutSourceLabel: payload.sourceLabel,
-                updatedAt: new Date().toISOString(),
-              }))
-            }
-            onUpdateKnockoutMatch={handleUpdateKnockoutMatch}
-          />
+          <div className="animate-page-enter">
+            <KnockoutStageView
+              config={workspace.config}
+              teams={workspace.teams}
+              groups={workspace.groups}
+              leagueMatches={workspace.leagueMatches}
+              leagueCompletedConfirmed={workspace.leagueCompletedConfirmed}
+              knockoutMatches={workspace.knockoutMatches}
+              knockoutFormat={workspace.knockoutFormat}
+              knockoutSourceLabel={workspace.knockoutSourceLabel}
+              progressSteps={tournamentProgress.steps}
+              championName={tournamentProgress.championName}
+              runnerUpName={tournamentProgress.runnerUpName}
+              latestLotteryDraw={currentDraw}
+              onToggleLeagueConfirmed={handleToggleLeagueConfirmed}
+              onGenerateBracket={(payload) =>
+                setWorkspace((prev) => ({
+                  ...prev,
+                  knockoutMatches: payload.matches,
+                  knockoutFormat: payload.format,
+                  knockoutSourceLabel: payload.sourceLabel,
+                  updatedAt: new Date().toISOString(),
+                }))
+              }
+              onUpdateKnockoutMatch={handleUpdateKnockoutMatch}
+            />
+          </div>
         )}
 
         {activeSection === 'tournament_results' && (
-          <TournamentResultsView
-            workspace={workspace}
-            progressSteps={tournamentProgress.steps}
-            championName={tournamentProgress.championName}
-            archive={archive}
-            onSaveSnapshot={handleSaveSnapshot}
-            onLoadArchive={(entry) => {
-              setWorkspace(entry.workspace);
-              setActiveSection('match_schedule');
-            }}
-            onDeleteArchive={(id) =>
-              setArchive((prev) => prev.filter((item) => item.id !== id))
-            }
-          />
+          <div className="animate-page-enter">
+            <TournamentResultsView
+              workspace={workspace}
+              progressSteps={tournamentProgress.steps}
+              championName={tournamentProgress.championName}
+              archive={archive}
+              onSaveSnapshot={handleSaveSnapshot}
+              onLoadArchive={(entry) => {
+                setWorkspace(entry.workspace);
+                setActiveSection('match_schedule');
+              }}
+              onDeleteArchive={(id) =>
+                setArchive((prev) => prev.filter((item) => item.id !== id))
+              }
+            />
+          </div>
         )}
       </main>
 
@@ -473,6 +538,8 @@ export default function App() {
         onClose={() => setHistoryModalOpen(false)}
         onOpenDraw={(draw) => {
           setCurrentDraw(draw);
+          setRevealAnimate(false);
+          setJustCompletedDraw(false);
           setActiveView('results');
           setActiveSection('lottery');
         }}

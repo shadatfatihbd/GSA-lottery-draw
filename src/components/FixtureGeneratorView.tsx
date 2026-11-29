@@ -109,7 +109,6 @@ export function FixtureGeneratorView({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Custom fixture builder form state
   const [customHomeId, setCustomHomeId] = useState('');
   const [customAwayId, setCustomAwayId] = useState('');
   const [customRound, setCustomRound] = useState('Round 1');
@@ -361,7 +360,6 @@ export function FixtureGeneratorView({
       return;
     }
 
-    // Round Robin, Single RR, Double RR, League
     const doubleRound =
       config.fixtureFormat === 'double_round_robin' ||
       (config.fixtureFormat === 'league' && config.reverseSecondLeg);
@@ -392,15 +390,15 @@ export function FixtureGeneratorView({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <section className="border-b border-slate-800/90 pb-5 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+      <section className="pb-2 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
-          <div className="text-xs font-medium uppercase tracking-wider text-[#D4AF37]">
+          <div className="text-xs font-medium text-[#D4AF37]">
             ECC Sports Tournament Management · Ghopkhali Sports Arena
           </div>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
             Automatic Fixture Generator
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1.5 text-sm text-slate-400">
             Configure tournament format, import teams from your latest lottery or add them manually, and generate schedules automatically.
           </p>
         </div>
@@ -410,7 +408,7 @@ export function FixtureGeneratorView({
             <button
               type="button"
               onClick={handleImportFromLottery}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-extrabold uppercase tracking-wide transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <Download size={14} />
               <span>Import {latestLotteryDraw.teams.length} Lottery Teams</span>
@@ -419,7 +417,7 @@ export function FixtureGeneratorView({
           <button
             type="button"
             onClick={handleLoadSampleTeams}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-md border border-slate-700 bg-[#0B1220] hover:border-slate-500 text-xs font-semibold text-slate-200 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <Sparkles size={14} className="text-[#D4AF37]" />
             <span>Load 8 Sample Teams</span>
@@ -428,22 +426,22 @@ export function FixtureGeneratorView({
       </section>
 
       {notice && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm text-emerald-200 flex items-center gap-2">
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm text-emerald-200 flex items-center gap-2">
           <CheckCircle2 size={16} className="shrink-0 text-emerald-400" />
           <span>{notice}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs sm:text-sm text-red-300">
+        <div className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs sm:text-sm text-red-300">
           {errorMsg}
         </div>
       )}
 
       {/* 1. Format Selection */}
-      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h2 className="font-display text-base sm:text-lg font-bold text-white flex items-center gap-2">
+      <section className="apple-glass rounded-2xl p-5 sm:p-7 space-y-4">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
+          <h2 className="font-display text-base sm:text-lg font-semibold text-white flex items-center gap-2">
             <Layers size={18} className="text-[#D4AF37]" />
             <span>1. Fixture Format</span>
           </h2>
@@ -458,13 +456,13 @@ export function FixtureGeneratorView({
                 key={fmt.id}
                 type="button"
                 onClick={() => updateCfg('fixtureFormat', fmt.id)}
-                className={`text-left rounded-md border p-3.5 transition-colors ${
+                className={`text-left rounded-xl border p-3.5 transition-all active:scale-[0.98] ${
                   active
-                    ? 'border-[#D4AF37] bg-[#D4AF37]/12 text-white'
-                    : 'border-slate-800 bg-[#080D17] text-slate-300 hover:border-slate-700'
+                    ? 'border-[#D4AF37]/75 bg-[#D4AF37]/12 text-white'
+                    : 'border-white/[0.08] bg-black/30 text-slate-300 hover:border-white/20'
                 }`}
               >
-                <div className={`text-xs sm:text-sm font-bold ${active ? 'text-[#F5D76E]' : 'text-white'}`}>
+                <div className={`text-xs sm:text-sm font-semibold ${active ? 'text-[#F5D76E]' : 'text-white'}`}>
                   {fmt.label}
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1">{fmt.desc}</div>
@@ -475,13 +473,13 @@ export function FixtureGeneratorView({
       </section>
 
       {/* 2. Tournament & Schedule Settings */}
-      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 sm:p-6 space-y-5">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h2 className="font-display text-base sm:text-lg font-bold text-white flex items-center gap-2">
+      <section className="apple-glass rounded-2xl p-5 sm:p-7 space-y-5">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
+          <h2 className="font-display text-base sm:text-lg font-semibold text-white flex items-center gap-2">
             <Calendar size={18} className="text-[#D4AF37]" />
             <span>2. Tournament & Schedule Configuration</span>
           </h2>
-          <span className="font-mono text-xs text-slate-400">Rules & Timing</span>
+          <span className="text-xs text-slate-400">Rules & Timing</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -493,7 +491,7 @@ export function FixtureGeneratorView({
               type="text"
               value={config.tournamentName}
               onChange={(e) => updateCfg('tournamentName', e.target.value)}
-              className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37]/80 focus:outline-none"
             />
           </div>
 
@@ -505,7 +503,7 @@ export function FixtureGeneratorView({
                 const v = e.target.value;
                 updateCfg('sportName', v === 'Other' ? '' : v);
               }}
-              className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37]/80 focus:outline-none"
             >
               {SPORTS_LIST.map((s) => (
                 <option key={s} value={s}>
@@ -519,7 +517,7 @@ export function FixtureGeneratorView({
                 value={config.sportName}
                 onChange={(e) => updateCfg('sportName', e.target.value)}
                 placeholder="Custom sport name..."
-                className="mt-2 w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
+                className="mt-2 w-full rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37]/80 focus:outline-none"
               />
             )}
           </div>
@@ -534,14 +532,14 @@ export function FixtureGeneratorView({
                 value={config.matchFormat}
                 onChange={(e) => updateCfg('matchFormat', e.target.value)}
                 placeholder="e.g., 7-a-side"
-                className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
+                className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3 py-2.5 text-sm text-white focus:border-[#D4AF37]/80 focus:outline-none"
               />
               <input
                 type="text"
                 value={config.matchDuration}
                 onChange={(e) => updateCfg('matchDuration', e.target.value)}
                 placeholder="e.g., 60 min"
-                className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
+                className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3 py-2.5 text-sm text-white focus:border-[#D4AF37]/80 focus:outline-none"
               />
             </div>
           </div>
@@ -555,7 +553,7 @@ export function FixtureGeneratorView({
               value={config.defaultVenue}
               onChange={(e) => updateCfg('defaultVenue', e.target.value)}
               placeholder="Ghopkhali Sports Arena"
-              className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37]/80 focus:outline-none"
             />
           </div>
 
@@ -568,13 +566,13 @@ export function FixtureGeneratorView({
                 type="date"
                 value={config.startDate}
                 onChange={(e) => updateCfg('startDate', e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white font-mono focus:border-[#D4AF37] focus:outline-none"
+                className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3 py-2.5 text-sm text-white font-mono focus:border-[#D4AF37]/80 focus:outline-none"
               />
               <input
                 type="time"
                 value={config.startTime}
                 onChange={(e) => updateCfg('startTime', e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white font-mono focus:border-[#D4AF37] focus:outline-none"
+                className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3 py-2.5 text-sm text-white font-mono focus:border-[#D4AF37]/80 focus:outline-none"
               />
             </div>
           </div>
@@ -592,15 +590,15 @@ export function FixtureGeneratorView({
               onChange={(e) =>
                 updateCfg('intervalMinutes', Math.max(15, parseInt(e.target.value, 10) || 60))
               }
-              className="w-full rounded-md border border-slate-700 bg-[#080D17] px-3 py-2 text-sm text-white font-mono focus:border-[#D4AF37] focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white font-mono focus:border-[#D4AF37]/80 focus:outline-none"
             />
           </div>
         </div>
 
         {/* Group Stage Specific Settings */}
         {isGroupFormat && (
-          <div className="rounded-md border border-[#D4AF37]/30 bg-[#080D17] p-4 space-y-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#F5D76E]">
+          <div className="apple-subcard rounded-xl p-4 space-y-4">
+            <div className="text-xs font-semibold text-[#F5D76E]">
               Group Stage Configuration
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -612,10 +610,10 @@ export function FixtureGeneratorView({
                       key={cnt}
                       type="button"
                       onClick={() => updateCfg('groupCount', cnt)}
-                      className={`px-3 py-1.5 rounded border text-xs font-mono font-bold ${
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-bold ${
                         config.groupCount === cnt
-                          ? 'border-[#D4AF37] bg-[#D4AF37] text-[#060911]'
-                          : 'border-slate-700 bg-[#0B1220] text-slate-300'
+                          ? 'border-[#D4AF37] bg-[#D4AF37] text-[#05070E]'
+                          : 'border-white/10 bg-black/40 text-slate-300'
                       }`}
                     >
                       {cnt} Groups
@@ -632,7 +630,7 @@ export function FixtureGeneratorView({
                         Math.max(2, Math.min(16, parseInt(e.target.value, 10) || 2))
                       )
                     }
-                    className="w-16 rounded border border-slate-700 bg-[#0B1220] px-2 py-1.5 text-xs text-white font-mono focus:border-[#D4AF37] focus:outline-none"
+                    className="w-16 rounded-lg border border-white/10 bg-black/40 px-2 py-1.5 text-xs text-white font-mono focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
               </div>
@@ -644,7 +642,7 @@ export function FixtureGeneratorView({
                 <select
                   value={config.qualifyPerGroup}
                   onChange={(e) => updateCfg('qualifyPerGroup', parseInt(e.target.value, 10) || 2)}
-                  className="w-full rounded border border-slate-700 bg-[#0B1220] px-3 py-2 text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value={1}>Top 1 Team Per Group</option>
                   <option value={2}>Top 2 Teams Per Group</option>
@@ -662,7 +660,7 @@ export function FixtureGeneratorView({
                   onChange={(e) =>
                     updateCfg('groupDistribution', e.target.value as GroupDistributionMethod)
                   }
-                  className="w-full rounded border border-slate-700 bg-[#0B1220] px-3 py-2 text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value="balanced">Balanced Seed Distribution</option>
                   <option value="random">Random Draw</option>
@@ -674,7 +672,7 @@ export function FixtureGeneratorView({
         )}
 
         {/* Format Flags + Scoring Rules */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-slate-800/80">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-white/[0.08]">
           {isDoubleRoundCapable && (
             <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer select-none">
               <input
@@ -711,7 +709,7 @@ export function FixtureGeneratorView({
                   win: parseInt(e.target.value, 10) || 0,
                 })
               }
-              className="w-14 rounded border border-slate-700 bg-[#080D17] px-2 py-1 text-white font-mono text-center"
+              className="w-14 rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-white font-mono text-center"
             />
             <input
               type="number"
@@ -723,7 +721,7 @@ export function FixtureGeneratorView({
                   draw: parseInt(e.target.value, 10) || 0,
                 })
               }
-              className="w-14 rounded border border-slate-700 bg-[#080D17] px-2 py-1 text-white font-mono text-center"
+              className="w-14 rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-white font-mono text-center"
             />
             <input
               type="number"
@@ -735,13 +733,13 @@ export function FixtureGeneratorView({
                   loss: parseInt(e.target.value, 10) || 0,
                 })
               }
-              className="w-14 rounded border border-slate-700 bg-[#080D17] px-2 py-1 text-white font-mono text-center"
+              className="w-14 rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-white font-mono text-center"
             />
             <select
               aria-label="Tie break rule"
               value={config.tieBreakRule}
               onChange={(e) => updateCfg('tieBreakRule', e.target.value as TieBreakRule)}
-              className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1 text-xs text-slate-200 focus:border-[#D4AF37] focus:outline-none"
+              className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-xs text-slate-200 focus:border-[#D4AF37] focus:outline-none"
             >
               <option value="points_gd_gf_wins">Tie-Break: PTS → GD → GF → W</option>
               <option value="points_wins_gd_gf">Tie-Break: PTS → W → GD → GF</option>
@@ -754,7 +752,7 @@ export function FixtureGeneratorView({
               onChange={(e) =>
                 updateCfg('defaultTieResolution', e.target.value as TieResolutionMethod)
               }
-              className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1 text-xs text-slate-200 focus:border-[#D4AF37] focus:outline-none"
+              className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-xs text-slate-200 focus:border-[#D4AF37] focus:outline-none"
             >
               <option value="Penalty Shootout">Playoff Tie Rule: Penalty Shootout</option>
               <option value="Extra Time">Playoff Tie Rule: Extra Time</option>
@@ -767,9 +765,9 @@ export function FixtureGeneratorView({
       </section>
 
       {/* 3. Team List Management */}
-      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-800 pb-3">
-          <h2 className="font-display text-base sm:text-lg font-bold text-white flex items-center gap-2">
+      <section className="apple-glass rounded-2xl p-5 sm:p-7 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-white/[0.08] pb-3.5">
+          <h2 className="font-display text-base sm:text-lg font-semibold text-white flex items-center gap-2">
             <Users size={18} className="text-[#D4AF37]" />
             <span>3. Participating Teams ({teams.length})</span>
           </h2>
@@ -777,7 +775,7 @@ export function FixtureGeneratorView({
             <button
               type="button"
               onClick={() => setShowBulkAdd((v) => !v)}
-              className="px-3 py-1.5 rounded border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-medium text-slate-200"
+              className="px-3.5 py-1.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-colors"
             >
               {showBulkAdd ? 'Hide Bulk Paste' : 'Bulk Paste Teams'}
             </button>
@@ -785,7 +783,7 @@ export function FixtureGeneratorView({
               <button
                 type="button"
                 onClick={() => onUpdateTeams([])}
-                className="px-3 py-1.5 rounded border border-red-500/30 bg-red-500/10 text-xs font-medium text-red-300"
+                className="px-3.5 py-1.5 rounded-xl border border-red-500/25 bg-red-500/[0.08] text-xs font-medium text-red-300"
               >
                 Clear Teams
               </button>
@@ -799,11 +797,11 @@ export function FixtureGeneratorView({
             value={newTeamName}
             onChange={(e) => setNewTeamName(e.target.value)}
             placeholder="Add team name (e.g., Team 09 — Challengers)"
-            className="flex-1 rounded-md border border-slate-700 bg-[#080D17] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37] focus:outline-none"
+            className="flex-1 rounded-xl border border-white/[0.1] bg-black/35 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37]/80 focus:outline-none"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-slate-100 hover:bg-white text-[#060911] text-xs font-bold whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-200 text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <Plus size={14} />
             <span>Add Team</span>
@@ -811,18 +809,18 @@ export function FixtureGeneratorView({
         </form>
 
         {showBulkAdd && (
-          <div className="rounded-md border border-slate-800 bg-[#080D17] p-4 space-y-2.5">
+          <div className="apple-subcard rounded-xl p-4 space-y-2.5">
             <textarea
               rows={4}
               value={bulkTeamsText}
               onChange={(e) => setBulkTeamsText(e.target.value)}
               placeholder={'Paste one team name per line...\nTeam Alpha\nTeam Bravo\nTeam Charlie\nTeam Delta'}
-              className="w-full rounded border border-slate-700 bg-[#0B1220] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37] focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-[#D4AF37] focus:outline-none"
             />
             <button
               type="button"
               onClick={handleBulkAdd}
-              className="px-4 py-2 rounded bg-[#D4AF37] text-[#060911] text-xs font-bold uppercase"
+              className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#05070E] text-xs font-bold"
             >
               Append Teams
             </button>
@@ -830,11 +828,11 @@ export function FixtureGeneratorView({
         )}
 
         {teams.length === 0 ? (
-          <div className="rounded-md border border-dashed border-slate-800 bg-[#080D17] py-8 px-4 text-center text-xs sm:text-sm text-slate-400">
+          <div className="rounded-xl border border-dashed border-white/15 bg-black/25 py-8 px-4 text-center text-xs sm:text-sm text-slate-400">
             No teams added yet. Import teams from your latest Lottery Draw above, load 8 sample teams, or type team names.
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/80 border border-slate-800 rounded-md bg-[#080D17] max-h-80 overflow-y-auto">
+          <div className="divide-y divide-white/[0.06] border border-white/[0.08] rounded-xl bg-black/30 max-h-80 overflow-y-auto">
             {teams.map((team, idx) => (
               <div
                 key={team.id}
@@ -855,7 +853,7 @@ export function FixtureGeneratorView({
                           handleSaveTeamEdit(team.id);
                         }
                       }}
-                      className="flex-1 rounded border border-[#D4AF37] bg-[#0B1220] px-2 py-1 text-xs text-white focus:outline-none"
+                      className="flex-1 rounded-lg border border-[#D4AF37] bg-black/50 px-2.5 py-1 text-xs text-white focus:outline-none"
                     />
                   ) : (
                     <span className="font-medium text-white truncate">{team.name}</span>
@@ -867,7 +865,7 @@ export function FixtureGeneratorView({
                     <select
                       value={team.groupId || availableManualGroups[0].id}
                       onChange={(e) => handleAssignManualGroup(team.id, e.target.value)}
-                      className="rounded border border-slate-700 bg-[#0B1220] px-2 py-1 text-xs text-[#F5D76E]"
+                      className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-[#F5D76E]"
                     >
                       {availableManualGroups.map((g) => (
                         <option key={g.id} value={g.id}>
@@ -888,7 +886,7 @@ export function FixtureGeneratorView({
                     disabled={idx === 0}
                     onClick={() => handleMoveTeam(idx, -1)}
                     aria-label="Move team up"
-                    className="p-1 rounded border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30"
+                    className="p-1.5 rounded-lg border border-white/10 text-slate-400 hover:text-white disabled:opacity-30"
                   >
                     <ArrowUp size={13} />
                   </button>
@@ -897,7 +895,7 @@ export function FixtureGeneratorView({
                     disabled={idx === teams.length - 1}
                     onClick={() => handleMoveTeam(idx, 1)}
                     aria-label="Move team down"
-                    className="p-1 rounded border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30"
+                    className="p-1.5 rounded-lg border border-white/10 text-slate-400 hover:text-white disabled:opacity-30"
                   >
                     <ArrowDown size={13} />
                   </button>
@@ -906,7 +904,7 @@ export function FixtureGeneratorView({
                     <button
                       type="button"
                       onClick={() => handleSaveTeamEdit(team.id)}
-                      className="px-2 py-1 rounded bg-[#D4AF37] text-[#060911] text-xs font-bold"
+                      className="px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#05070E] text-xs font-bold"
                     >
                       Save
                     </button>
@@ -917,7 +915,7 @@ export function FixtureGeneratorView({
                         setEditingTeamId(team.id);
                         setEditingTeamName(team.name);
                       }}
-                      className="px-2 py-1 rounded border border-slate-700 text-xs text-slate-300 hover:text-white"
+                      className="px-2.5 py-1 rounded-lg border border-white/10 text-xs text-slate-300 hover:text-white"
                     >
                       Edit
                     </button>
@@ -927,7 +925,7 @@ export function FixtureGeneratorView({
                     type="button"
                     onClick={() => handleRemoveTeam(team.id)}
                     aria-label="Remove team"
-                    className="p-1 rounded border border-slate-800 text-slate-400 hover:border-red-500 hover:text-red-400"
+                    className="p-1.5 rounded-lg border border-white/10 text-slate-400 hover:border-red-500/50 hover:text-red-400"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -938,11 +936,11 @@ export function FixtureGeneratorView({
         )}
       </section>
 
-      {/* Custom Fixture Builder (visible when format === 'custom') */}
+      {/* Custom Fixture Builder */}
       {isCustomFormat && teams.length >= 2 && (
-        <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#F5D76E]">
+        <section className="apple-glass-gold rounded-2xl p-5 sm:p-7 space-y-4">
+          <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
+            <h2 className="font-display text-base sm:text-lg font-semibold text-[#F5D76E]">
               Custom Match Builder
             </h2>
             <span className="font-mono text-xs text-slate-400">
@@ -954,7 +952,7 @@ export function FixtureGeneratorView({
             <select
               value={customHomeId}
               onChange={(e) => setCustomHomeId(e.target.value)}
-              className="rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
             >
               <option value="">Select Home Team</option>
               {teams.map((t) => (
@@ -967,7 +965,7 @@ export function FixtureGeneratorView({
             <select
               value={customAwayId}
               onChange={(e) => setCustomAwayId(e.target.value)}
-              className="rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
             >
               <option value="">Select Away Team</option>
               {teams.map((t) => (
@@ -982,26 +980,26 @@ export function FixtureGeneratorView({
               value={customRound}
               onChange={(e) => setCustomRound(e.target.value)}
               placeholder="Round / Label"
-              className="rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white"
+              className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
             />
 
             <input
               type="date"
               value={customDate}
               onChange={(e) => setCustomDate(e.target.value)}
-              className="rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white font-mono"
+              className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white font-mono"
             />
 
             <input
               type="time"
               value={customTime}
               onChange={(e) => setCustomTime(e.target.value)}
-              className="rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white font-mono"
+              className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white font-mono"
             />
 
             <button
               type="submit"
-              className="rounded bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] px-4 py-2 text-xs font-extrabold uppercase tracking-wide"
+              className="rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] px-4 py-2 text-xs font-bold transition-all active:scale-[0.98]"
             >
               Add Match
             </button>
@@ -1010,7 +1008,7 @@ export function FixtureGeneratorView({
       )}
 
       {/* 4. Generate Trigger */}
-      <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-5 sm:p-6 space-y-3">
+      <section className="apple-glass-gold rounded-2xl p-5 sm:p-7 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs sm:text-sm text-slate-300">
           <span>
             <strong className="text-white">Preview:</strong> {expectedMatchesSummary}
@@ -1024,9 +1022,9 @@ export function FixtureGeneratorView({
           type="button"
           onClick={handleGenerate}
           disabled={teams.length < 2}
-          className="w-full py-4 px-6 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-40 disabled:cursor-not-allowed text-[#060911] font-display text-base sm:text-lg font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-3 transition-colors"
+          className="w-full py-4 px-6 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-40 disabled:cursor-not-allowed text-[#05070E] font-display text-base sm:text-lg font-bold tracking-tight inline-flex items-center justify-center gap-3 transition-all active:scale-[0.99]"
         >
-          <Shuffle size={19} strokeWidth={2.5} />
+          <Shuffle size={19} strokeWidth={2.3} />
           <span>
             {isCustomFormat
               ? 'Open Match Schedule'

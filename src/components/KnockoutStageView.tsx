@@ -85,12 +85,12 @@ function TeamLogoBadge({ name, logoUrl }: { name: string; logoUrl?: string }) {
       <img
         src={logoUrl}
         alt={name}
-        className="w-6 h-6 rounded object-cover border border-slate-700 shrink-0"
+        className="w-6 h-6 rounded-lg object-cover border border-white/15 shrink-0"
       />
     );
   }
   return (
-    <span className="w-6 h-6 rounded border border-slate-700 bg-[#0B1220] text-[10px] font-mono font-bold text-[#D4AF37] inline-flex items-center justify-center shrink-0">
+    <span className="w-6 h-6 rounded-lg border border-white/15 bg-white/[0.04] text-[10px] font-mono font-bold text-[#D4AF37] inline-flex items-center justify-center shrink-0">
       {initials}
     </span>
   );
@@ -152,7 +152,8 @@ export function KnockoutStageView({
       away: m.awayScore !== null ? String(m.awayScore) : '',
       status: m.status,
       tieBreakWinnerId: m.winnerTeamId || '',
-      tieResolutionMethod: m.tieResolutionMethod || config.defaultTieResolution || 'Penalty Shootout',
+      tieResolutionMethod:
+        m.tieResolutionMethod || config.defaultTieResolution || 'Penalty Shootout',
       tieResolutionNote: m.tieResolutionNote || '',
     };
 
@@ -201,7 +202,6 @@ export function KnockoutStageView({
         } else if (as > hs) {
           winnerId = m.awayTeamId;
         } else {
-          // Tied score: require explicit tie-resolution winner
           if (
             d.tieBreakWinnerId &&
             (d.tieBreakWinnerId === m.homeTeamId || d.tieBreakWinnerId === m.awayTeamId)
@@ -472,31 +472,31 @@ export function KnockoutStageView({
     return (
       <article
         key={m.id}
-        className={`rounded-md border p-4 space-y-3 bg-[#080D17] ${
+        className={`rounded-2xl border p-4 space-y-3 bg-black/40 backdrop-blur-md transition-colors ${
           accentFinal || m.stage === 'grand_final' || m.matchCode === 'FINAL'
-            ? 'border-[#D4AF37]'
-            : 'border-slate-800'
+            ? 'border-[#D4AF37]/70'
+            : 'border-white/[0.09]'
         }`}
       >
         {/* Card Header */}
-        <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2">
+        <div className="flex items-start justify-between gap-2 border-b border-white/[0.07] pb-2">
           <div>
-            <div className="font-mono text-xs font-extrabold text-[#F5D76E]">
+            <div className="font-mono text-xs font-bold text-[#F5D76E]">
               MATCH {m.matchNumber} — {m.roundLabel.toUpperCase()}
             </div>
-            <div className="text-[11px] font-mono text-slate-400">
+            <div className="text-[11px] text-slate-400">
               {badgeSubtitle || config.tournamentName}
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <span
-              className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold ${
+              className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono font-semibold ${
                 m.status === 'Completed'
                   ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                   : m.status === 'Live'
-                  ? 'border-amber-500/50 bg-amber-500/10 text-amber-300'
-                  : 'border-slate-700 bg-[#0B1220] text-slate-300'
+                  ? 'border-amber-500/45 bg-amber-500/10 text-amber-300'
+                  : 'border-white/10 bg-white/[0.04] text-slate-300'
               }`}
             >
               {m.status}
@@ -506,7 +506,7 @@ export function KnockoutStageView({
                 type="button"
                 onClick={() => setEditingMetaId(isEditingMeta ? null : m.id)}
                 title="Edit Date, Time & Venue"
-                className="p-1 rounded border border-slate-700 text-slate-400 hover:text-white"
+                className="p-1 rounded-lg border border-white/10 text-slate-400 hover:text-white"
               >
                 <Edit3 size={11} />
               </button>
@@ -524,35 +524,35 @@ export function KnockoutStageView({
         </div>
 
         {isEditingMeta && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded border border-slate-800 bg-[#0B1220] p-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl border border-white/10 bg-black/50 p-2.5">
             <input
               type="date"
               value={m.date}
               onChange={(e) => onUpdateKnockoutMatch(m.id, { date: e.target.value })}
-              className="rounded border border-slate-700 bg-[#080D17] px-2 py-1 text-[11px] text-white font-mono"
+              className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-[11px] text-white font-mono"
             />
             <input
               type="time"
               value={m.time}
               onChange={(e) => onUpdateKnockoutMatch(m.id, { time: e.target.value })}
-              className="rounded border border-slate-700 bg-[#080D17] px-2 py-1 text-[11px] text-white font-mono"
+              className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-[11px] text-white font-mono"
             />
             <input
               type="text"
               value={m.venue}
               onChange={(e) => onUpdateKnockoutMatch(m.id, { venue: e.target.value })}
               placeholder="Venue"
-              className="rounded border border-slate-700 bg-[#080D17] px-2 py-1 text-[11px] text-white"
+              className="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-[11px] text-white"
             />
           </div>
         )}
 
         {/* Home Team Row */}
         <div
-          className={`flex items-center justify-between gap-2 rounded px-2.5 py-2 border ${
+          className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border ${
             homeWon
-              ? 'border-[#D4AF37]/60 bg-[#D4AF37]/10'
-              : 'border-slate-800/80 bg-[#0B1220]'
+              ? 'border-[#D4AF37]/50 bg-[#D4AF37]/10'
+              : 'border-white/[0.07] bg-white/[0.025]'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -560,7 +560,7 @@ export function KnockoutStageView({
             <span
               className={`text-xs sm:text-sm truncate ${
                 homeWon
-                  ? 'font-extrabold text-[#F5D76E]'
+                  ? 'font-bold text-[#F5D76E]'
                   : m.homeTeamId
                   ? 'font-semibold text-white'
                   : 'text-slate-400 italic'
@@ -583,17 +583,17 @@ export function KnockoutStageView({
               value={d.home}
               onChange={(e) => setDraft(m, { home: e.target.value })}
               placeholder="-"
-              className="w-12 h-8 rounded border border-slate-700 bg-[#080D17] text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0"
+              className="w-12 h-8 rounded-lg border border-white/10 bg-black/45 text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0 focus:border-[#D4AF37] focus:outline-none"
             />
           )}
         </div>
 
         {/* Away Team Row */}
         <div
-          className={`flex items-center justify-between gap-2 rounded px-2.5 py-2 border ${
+          className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border ${
             awayWon
-              ? 'border-[#D4AF37]/60 bg-[#D4AF37]/10'
-              : 'border-slate-800/80 bg-[#0B1220]'
+              ? 'border-[#D4AF37]/50 bg-[#D4AF37]/10'
+              : 'border-white/[0.07] bg-white/[0.025]'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -601,7 +601,7 @@ export function KnockoutStageView({
             <span
               className={`text-xs sm:text-sm truncate ${
                 awayWon
-                  ? 'font-extrabold text-[#F5D76E]'
+                  ? 'font-bold text-[#F5D76E]'
                   : m.awayTeamId
                   ? 'font-semibold text-white'
                   : 'text-slate-400 italic'
@@ -624,7 +624,7 @@ export function KnockoutStageView({
               value={d.away}
               onChange={(e) => setDraft(m, { away: e.target.value })}
               placeholder="-"
-              className="w-12 h-8 rounded border border-slate-700 bg-[#080D17] text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0"
+              className="w-12 h-8 rounded-lg border border-white/10 bg-black/45 text-center font-mono text-xs font-bold text-white disabled:opacity-40 tabular-nums shrink-0 focus:border-[#D4AF37] focus:outline-none"
             />
           )}
         </div>
@@ -638,14 +638,14 @@ export function KnockoutStageView({
         )}
 
         {m.tieResolutionNote && (
-          <div className="text-[11px] font-mono text-[#F5D76E] bg-[#D4AF37]/10 border border-[#D4AF37]/30 rounded px-2.5 py-1">
+          <div className="text-[11px] font-mono text-[#F5D76E] bg-[#D4AF37]/10 border border-[#D4AF37]/30 rounded-lg px-2.5 py-1">
             Tie Resolution: {m.tieResolutionNote}
           </div>
         )}
 
         {/* Match Result Status & Tiebreaker Controls */}
         {isReady && (
-          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+          <div className="pt-2 border-t border-white/[0.07] space-y-2">
             {(isTiedInput || d.tieBreakWinnerId || m.tieResolutionMethod) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <select
@@ -654,7 +654,7 @@ export function KnockoutStageView({
                   onChange={(e) =>
                     setDraft(m, { tieResolutionMethod: e.target.value as TieResolutionMethod })
                   }
-                  className="rounded border border-slate-700 bg-[#0B1220] px-2 py-1 text-[11px] text-slate-200"
+                  className="rounded-lg border border-white/10 bg-black/45 px-2 py-1 text-[11px] text-slate-200"
                 >
                   {TIE_RESOLUTION_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
@@ -666,7 +666,7 @@ export function KnockoutStageView({
                   aria-label={`${m.matchCode} confirmed winner`}
                   value={d.tieBreakWinnerId}
                   onChange={(e) => setDraft(m, { tieBreakWinnerId: e.target.value })}
-                  className="rounded border border-amber-500/40 bg-[#0B1220] px-2 py-1 text-[11px] text-amber-200"
+                  className="rounded-lg border border-amber-500/40 bg-black/45 px-2 py-1 text-[11px] text-amber-200"
                 >
                   <option value="">Select Confirmed Winner...</option>
                   {m.homeTeamId && (
@@ -684,7 +684,7 @@ export function KnockoutStageView({
                 aria-label={`${m.matchCode} status`}
                 value={d.status}
                 onChange={(e) => setDraft(m, { status: e.target.value as MatchStatus })}
-                className="rounded border border-slate-700 bg-[#0B1220] px-2 py-1 text-[11px] text-slate-200"
+                className="rounded-lg border border-white/10 bg-black/45 px-2 py-1 text-[11px] text-slate-200"
               >
                 <option value="Scheduled">Scheduled</option>
                 <option value="Live">Live</option>
@@ -697,7 +697,7 @@ export function KnockoutStageView({
                 <button
                   type="button"
                   onClick={() => handleSaveBracketMatch(m)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-[11px] font-extrabold uppercase"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-[11px] font-bold transition-all active:scale-[0.98]"
                 >
                   <Save size={11} />
                   <span>Save Result</span>
@@ -707,7 +707,7 @@ export function KnockoutStageView({
                   <button
                     type="button"
                     onClick={() => handleResetMatch(m)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 text-[11px] text-slate-300 hover:text-white"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/10 text-[11px] text-slate-300 hover:text-white"
                   >
                     <RotateCcw size={11} />
                     <span>Reset</span>
@@ -723,14 +723,13 @@ export function KnockoutStageView({
 
   return (
     <div className="space-y-6">
-      {/* Tournament Status Tracker */}
       <TournamentStatusBar steps={progressSteps} championName={championName} />
 
       {/* Header & Generator Controls */}
-      <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-800 pb-4">
+      <section className="apple-glass-gold rounded-2xl p-5 sm:p-7 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
-            <div className="text-xs font-mono uppercase tracking-wider text-[#D4AF37]">
+            <div className="text-xs font-medium text-[#D4AF37]">
               ECC Sports Tournament Management · {formatTitle}
             </div>
             <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -740,13 +739,13 @@ export function KnockoutStageView({
           </div>
 
           {championName && (
-            <div className="rounded-md border border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-2.5 flex items-center gap-3 shrink-0">
+            <div className="rounded-xl border border-[#D4AF37]/60 bg-[#D4AF37]/15 px-4 py-2.5 flex items-center gap-3 shrink-0">
               <Trophy size={20} className="text-[#F5D76E]" />
               <div>
-                <div className="text-[10px] font-mono uppercase text-[#D4AF37]">
+                <div className="text-[10px] font-medium text-[#D4AF37]">
                   ECC Tournament Champion
                 </div>
-                <div className="text-sm sm:text-base font-extrabold text-white">
+                <div className="text-sm sm:text-base font-bold text-white">
                   {championName}
                 </div>
                 {runnerUpName && (
@@ -768,7 +767,7 @@ export function KnockoutStageView({
               onChange={(e) =>
                 setSelectedFormat(e.target.value as KnockoutBracketFormat)
               }
-              className="w-full rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
             >
               <option value="top4_playoff">ECC Top 4 Playoff (Q1 / Elim / Q2 / GF)</option>
               <option value="single_elimination">Single Elimination</option>
@@ -783,7 +782,7 @@ export function KnockoutStageView({
               onChange={(e) =>
                 setSourceMode(e.target.value as 'standings' | 'groups' | 'teams' | 'lottery')
               }
-              className="w-full rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white"
             >
               {teams.length >= 2 && (
                 <option value="standings">Points Table Standings (Top 4)</option>
@@ -802,7 +801,7 @@ export function KnockoutStageView({
               value={selectedFormat === 'top4_playoff' ? 4 : teamCountLimit}
               onChange={(e) => setTeamCountLimit(parseInt(e.target.value, 10) || 8)}
               disabled={selectedFormat === 'top4_playoff' || sourceMode === 'groups'}
-              className="w-full rounded border border-slate-700 bg-[#080D17] px-3 py-2 text-xs text-white disabled:opacity-40"
+              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white disabled:opacity-40"
             >
               <option value={4}>Top 4 Teams</option>
               <option value={2}>2 Teams</option>
@@ -838,7 +837,7 @@ export function KnockoutStageView({
           <button
             type="button"
             onClick={handleBuildBracket}
-            className="w-full rounded bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] px-4 py-2 text-xs font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-2"
+            className="w-full rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] px-4 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
           >
             {selectedFormat === 'top4_playoff' &&
             sourceMode === 'standings' &&
@@ -859,29 +858,29 @@ export function KnockoutStageView({
 
         {/* Export Actions */}
         {knockoutMatches.length > 0 && (
-          <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center gap-2.5">
+          <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handlePdfExport}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-bold uppercase whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <FileText size={14} />
-              <span>DOWNLOAD PLAYOFF BRACKET PDF</span>
+              <span>Download Playoff Bracket PDF</span>
             </button>
 
             <button
               type="button"
               onClick={handlePngExport}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#F5D76E] text-xs font-bold uppercase whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#F5D76E] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <ImageIcon size={14} />
-              <span>DOWNLOAD PLAYOFF BRACKET PNG</span>
+              <span>Download Playoff Bracket PNG</span>
             </button>
 
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
             >
               {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
               <span>{copied ? 'Copied Bracket' : 'Copy Bracket'}</span>
@@ -890,7 +889,7 @@ export function KnockoutStageView({
             <button
               type="button"
               onClick={handleShare}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <Share2 size={14} />
               <span>Share</span>
@@ -900,7 +899,7 @@ export function KnockoutStageView({
               href={whatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-emerald-500/50 text-xs font-semibold text-emerald-300 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/[0.14] text-xs font-medium text-emerald-300 transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <span>WhatsApp</span>
             </a>
@@ -908,7 +907,7 @@ export function KnockoutStageView({
         )}
 
         {errorMsg && (
-          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-center gap-2">
+          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-center gap-2">
             <AlertTriangle size={15} className="shrink-0 text-amber-400" />
             <span>{errorMsg}</span>
           </div>
@@ -917,9 +916,9 @@ export function KnockoutStageView({
 
       {/* Playoff / Bracket Visual Interface */}
       {knockoutMatches.length === 0 ? (
-        <section className="rounded-md border border-slate-800 bg-[#0B1220] p-8 text-center space-y-3">
+        <section className="apple-glass rounded-2xl p-8 text-center space-y-3">
           <GitBranch size={30} className="mx-auto text-[#D4AF37]" />
-          <h2 className="font-display text-lg font-bold text-white">
+          <h2 className="font-display text-lg font-semibold text-white">
             ECC Top 4 Playoff Bracket Ready
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-lg mx-auto">
@@ -927,10 +926,9 @@ export function KnockoutStageView({
           </p>
         </section>
       ) : isTop4Active && q1 && elim && q2 && gf ? (
-        /* PREMIUM ECC TOP 4 PLAYOFF BRACKET DIAGRAM WITH CONNECTING PATHS */
-        <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 sm:p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-800 pb-3">
-            <h2 className="font-display text-base sm:text-lg font-bold text-[#F5D76E] uppercase tracking-wide">
+        <section className="apple-glass rounded-2xl p-5 sm:p-7 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-white/[0.08] pb-3.5">
+            <h2 className="font-display text-base sm:text-lg font-semibold text-[#F5D76E]">
               ECC Top 4 Playoff Bracket Progression
             </h2>
             <div className="font-mono text-[11px] text-slate-400 flex flex-wrap gap-3">
@@ -940,33 +938,24 @@ export function KnockoutStageView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_44px_1fr_44px_1fr] gap-4 lg:gap-0 items-center">
-            {/* Stage Column 1: Qualifier 1 + Eliminator */}
             <div className="space-y-6">
               <div>
-                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#D4AF37] mb-2">
+                <div className="text-[11px] font-mono font-semibold text-[#D4AF37] mb-2">
                   Qualifier 1 · 1st vs 2nd
                 </div>
                 {renderMatchCard(q1, '1st Position vs 2nd Position')}
               </div>
               <div>
-                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400 mb-2">
+                <div className="text-[11px] font-mono font-semibold text-emerald-400 mb-2">
                   Eliminator · 3rd vs 4th
                 </div>
                 {renderMatchCard(elim, '3rd Position vs 4th Position')}
               </div>
             </div>
 
-            {/* SVG Connectors Col 1 -> Col 2 */}
             <div className="hidden lg:flex h-full items-center justify-center">
               <svg viewBox="0 0 44 420" className="w-11 h-[420px]" aria-hidden="true">
-                {/* Q1 Winner top line extending toward GF */}
-                <path
-                  d="M0 95 H44"
-                  fill="none"
-                  stroke="#D4AF37"
-                  strokeWidth="2.5"
-                />
-                {/* Q1 Loser drop to Qualifier 2 top */}
+                <path d="M0 95 H44" fill="none" stroke="#D4AF37" strokeWidth="2.5" />
                 <path
                   d="M0 140 H20 V215 H44"
                   fill="none"
@@ -974,61 +963,40 @@ export function KnockoutStageView({
                   strokeWidth="2"
                   strokeDasharray="5 4"
                 />
-                {/* Eliminator Winner rise to Qualifier 2 bottom */}
-                <path
-                  d="M0 330 H20 V260 H44"
-                  fill="none"
-                  stroke="#34D399"
-                  strokeWidth="2.5"
-                />
+                <path d="M0 330 H20 V260 H44" fill="none" stroke="#34D399" strokeWidth="2.5" />
               </svg>
             </div>
 
-            {/* Stage Column 2: Qualifier 2 */}
             <div className="space-y-4">
               <div>
-                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#F5D76E] mb-2">
+                <div className="text-[11px] font-mono font-semibold text-[#F5D76E] mb-2">
                   Qualifier 2 · Virtual Semi-Final
                 </div>
                 {renderMatchCard(q2, 'Q1 Loser vs Eliminator Winner')}
               </div>
             </div>
 
-            {/* SVG Connectors Col 2 -> Col 3 */}
             <div className="hidden lg:flex h-full items-center justify-center">
               <svg viewBox="0 0 44 420" className="w-11 h-[420px]" aria-hidden="true">
-                {/* Q1 Winner top line continuing into Grand Final */}
-                <path
-                  d="M0 95 H22 V170 H44"
-                  fill="none"
-                  stroke="#D4AF37"
-                  strokeWidth="2.5"
-                />
-                {/* Q2 Winner into Grand Final */}
-                <path
-                  d="M0 235 H22 V215 H44"
-                  fill="none"
-                  stroke="#D4AF37"
-                  strokeWidth="2.5"
-                />
+                <path d="M0 95 H22 V170 H44" fill="none" stroke="#D4AF37" strokeWidth="2.5" />
+                <path d="M0 235 H22 V215 H44" fill="none" stroke="#D4AF37" strokeWidth="2.5" />
               </svg>
             </div>
 
-            {/* Stage Column 3: Grand Final + Champion Callout */}
             <div className="space-y-4">
               <div>
-                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#F5D76E] mb-2">
+                <div className="text-[11px] font-mono font-semibold text-[#F5D76E] mb-2">
                   Grand Final · Championship Match
                 </div>
                 {renderMatchCard(gf, 'Qualifier 1 Winner vs Qualifier 2 Winner', true)}
               </div>
 
-              <div className="rounded-md border border-[#D4AF37]/60 bg-[#D4AF37]/10 p-4 text-center space-y-1">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-[#D4AF37] flex items-center justify-center gap-1.5">
+              <div className="rounded-2xl border border-[#D4AF37]/50 bg-[#D4AF37]/10 p-4 text-center space-y-1">
+                <div className="text-[11px] font-medium text-[#D4AF37] flex items-center justify-center gap-1.5">
                   <Award size={14} />
                   <span>ECC Tournament Champion</span>
                 </div>
-                <div className="font-display text-lg sm:text-xl font-extrabold text-white">
+                <div className="font-display text-lg sm:text-xl font-bold text-white">
                   {championName || 'Awaiting Grand Final Result'}
                 </div>
                 {runnerUpName && (
@@ -1041,16 +1009,15 @@ export function KnockoutStageView({
           </div>
         </section>
       ) : (
-        /* Standard Single / Double Elimination Horizontal Bracket */
         <div className="overflow-x-auto pb-4">
           <div className="flex gap-5 min-w-max items-start">
             {groupedColumns.map((col) => (
               <section
                 key={`${col.stage}-${col.title}`}
-                className="w-80 shrink-0 rounded-md border border-slate-800 bg-[#0B1220] overflow-hidden"
+                className="w-80 shrink-0 apple-glass rounded-2xl overflow-hidden"
               >
-                <div className="px-4 py-3 bg-[#0E1628] border-b border-slate-800 flex items-center justify-between">
-                  <h2 className="font-display text-sm font-bold text-[#F5D76E] uppercase tracking-wide">
+                <div className="px-4 py-3 bg-white/[0.025] border-b border-white/[0.08] flex items-center justify-between">
+                  <h2 className="font-display text-sm font-semibold text-[#F5D76E]">
                     {col.title}
                   </h2>
                   <span className="font-mono text-[11px] text-slate-400">

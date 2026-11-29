@@ -5,6 +5,7 @@ interface HeaderProps {
   activeSection: AppSection;
   lotteryView: 'builder' | 'results';
   hasDraw: boolean;
+  isDrawing?: boolean;
   historyCount: number;
   matchesCount: number;
   knockoutCount: number;
@@ -26,6 +27,7 @@ export function Header({
   activeSection,
   lotteryView,
   hasDraw,
+  isDrawing = false,
   historyCount,
   matchesCount,
   knockoutCount,
@@ -34,57 +36,68 @@ export function Header({
   onOpenHistory,
 }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#060911]/95 backdrop-blur-sm">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#05070E]/85 backdrop-blur-2xl">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand Wordmark */}
         <button
           type="button"
           onClick={() => onSelectSection('lottery')}
-          className="flex items-center gap-2.5 text-left min-w-0 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded"
+          className="flex items-center gap-2 sm:gap-2.5 text-left min-w-0 shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-lg"
         >
-          <span className="px-2 py-0.5 rounded border border-[#D4AF37]/60 bg-[#D4AF37]/15 font-mono text-xs font-extrabold tracking-widest text-[#F5D76E] shrink-0">
+          <span className="px-2 py-0.5 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/12 font-mono text-[11px] sm:text-xs font-bold tracking-widest text-[#F5D76E] shrink-0">
             ECC
           </span>
           <Trophy size={16} className="text-[#D4AF37] shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <div className="font-display text-sm sm:text-base font-bold tracking-tight text-white truncate">
-              ECC Sports Tournament Management
+            <div className="font-display text-[13px] min-[380px]:text-sm sm:text-base font-semibold tracking-tight text-white truncate">
+              <span className="sm:hidden">ECC Sports Tournament</span>
+              <span className="hidden sm:inline">ECC Sports Tournament Management</span>
             </div>
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 hidden sm:block">
+            <div className="text-[11px] text-slate-400 hidden sm:block truncate">
               Elite Control Community · Ghopkhali Sports Arena
             </div>
           </div>
         </button>
 
         {/* Quick Actions */}
-        <div className="flex items-center gap-2 shrink-0">
-          {activeSection === 'lottery' && hasDraw && (
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {activeSection === 'lottery' && hasDraw && !isDrawing && (
             <button
               type="button"
               onClick={() =>
                 onSelectLotteryView(lotteryView === 'results' ? 'builder' : 'results')
               }
-              className="px-3 py-1.5 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 text-[#F5D76E] text-xs font-semibold whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#F5D76E] text-[11px] sm:text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
             >
-              {lotteryView === 'results' ? 'Lottery Setup' : 'Lottery Results'}
+              <span className="sm:hidden">
+                {lotteryView === 'results' ? 'Setup' : 'Results'}
+              </span>
+              <span className="hidden sm:inline">
+                {lotteryView === 'results' ? 'Lottery Setup' : 'Lottery Results'}
+              </span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onOpenHistory}
-            className="px-3 py-1.5 rounded-md border border-slate-700 bg-[#0B1220] hover:border-slate-500 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0"
+            className="px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-[11px] sm:text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
           >
-            Saved Draws{historyCount > 0 ? ` (${historyCount})` : ''}
+            <span className="sm:hidden">
+              Draws{historyCount > 0 ? ` (${historyCount})` : ''}
+            </span>
+            <span className="hidden sm:inline">
+              Saved Draws{historyCount > 0 ? ` (${historyCount})` : ''}
+            </span>
           </button>
         </div>
       </div>
 
       {/* Clean Single-Line Tournament System Navigation Strip */}
-      <div className="border-t border-slate-800/80 bg-[#080D17]">
+      <div className="border-t border-white/[0.06] bg-white/[0.015]">
         <nav
           aria-label="Tournament Navigation"
-          className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar"
+          className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center gap-0.5 sm:gap-2 overflow-x-auto no-scrollbar"
         >
           {NAV_ITEMS.map((item) => {
             const active = activeSection === item.id;
@@ -100,10 +113,10 @@ export function Header({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
-                className={`px-3 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-2.5 sm:px-3 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   active
                     ? 'border-[#D4AF37] text-[#F5D76E]'
-                    : 'border-transparent text-slate-300 hover:text-white'
+                    : 'border-transparent text-slate-400 hover:text-white'
                 }`}
               >
                 {item.label}

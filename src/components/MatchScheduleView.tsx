@@ -41,11 +41,11 @@ const STATUS_OPTIONS: MatchStatus[] = [
 ];
 
 const STATUS_COLOR: Record<MatchStatus, string> = {
-  Scheduled: 'text-slate-300 border-slate-700 bg-[#080D17]',
-  Live: 'text-amber-300 border-amber-500/50 bg-amber-500/10',
-  Completed: 'text-emerald-300 border-emerald-500/50 bg-emerald-500/10',
-  Postponed: 'text-orange-300 border-orange-500/40 bg-orange-500/10',
-  Cancelled: 'text-red-300 border-red-500/40 bg-red-500/10',
+  Scheduled: 'text-slate-300 border-white/10 bg-black/35',
+  Live: 'text-amber-300 border-amber-500/45 bg-amber-500/10',
+  Completed: 'text-emerald-300 border-emerald-500/45 bg-emerald-500/10',
+  Postponed: 'text-orange-300 border-orange-500/35 bg-orange-500/10',
+  Cancelled: 'text-red-300 border-red-500/35 bg-red-500/10',
 };
 
 export function MatchScheduleView({
@@ -65,7 +65,6 @@ export function MatchScheduleView({
   const [copiedText, setCopiedText] = useState(false);
   const [pngNotice, setPngNotice] = useState<string | null>(null);
 
-  // Local draft scores/schedule edits keyed by matchId
   const [editingMetaId, setEditingMetaId] = useState<string | null>(null);
   const [scoreDrafts, setScoreDrafts] = useState<
     Record<string, { home: string; away: string; status: MatchStatus }>
@@ -212,7 +211,6 @@ export function MatchScheduleView({
         .map(([title, items]) => ({ title, items }));
     }
 
-    // Round view
     const map = new Map<string, FixtureMatch[]>();
     filteredMatches.forEach((m) => {
       const key = m.roundLabel || `Round ${m.roundNumber}`;
@@ -224,7 +222,7 @@ export function MatchScheduleView({
 
   if (matches.length === 0) {
     return (
-      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-8 text-center space-y-4">
+      <section className="apple-glass rounded-2xl p-8 text-center space-y-4">
         <Calendar size={32} className="mx-auto text-[#D4AF37]" />
         <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
           No Match Schedule Generated Yet
@@ -235,7 +233,7 @@ export function MatchScheduleView({
         <button
           type="button"
           onClick={onGoToGenerator}
-          className="px-5 py-2.5 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-extrabold uppercase tracking-wide"
+          className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98]"
         >
           Open Fixture Generator
         </button>
@@ -246,10 +244,10 @@ export function MatchScheduleView({
   return (
     <div className="space-y-6">
       {/* Page Header & Progress */}
-      <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-800 pb-4">
+      <section className="apple-glass-gold rounded-2xl p-5 sm:p-7 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
-            <div className="text-xs font-mono uppercase tracking-wider text-[#D4AF37]">
+            <div className="text-xs font-medium text-[#D4AF37]">
               {config.sportName} · {config.defaultVenue}
             </div>
             <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -257,7 +255,7 @@ export function MatchScheduleView({
             </h1>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <div className="rounded border border-slate-800 bg-[#080D17] px-3.5 py-2 text-right">
+            <div className="apple-subcard rounded-xl px-3.5 py-2 text-right">
               <div className="text-[11px] text-slate-400">Matches Completed</div>
               <div className="font-mono text-sm font-bold text-[#F5D76E] tabular-nums">
                 {completedCount} / {playableCount}
@@ -266,7 +264,7 @@ export function MatchScheduleView({
             <button
               type="button"
               onClick={onGoToPointsTable}
-              className="px-4 py-2.5 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-bold text-[#F5D76E] uppercase whitespace-nowrap"
+              className="px-4 py-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-semibold text-[#F5D76E] transition-all active:scale-[0.98] whitespace-nowrap"
             >
               View Points Table
             </button>
@@ -278,7 +276,7 @@ export function MatchScheduleView({
           <button
             type="button"
             onClick={() => exportFixturePdf(config, filteredMatches)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-bold uppercase whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <FileText size={14} />
             <span>Download Fixture PDF</span>
@@ -287,7 +285,7 @@ export function MatchScheduleView({
           <button
             type="button"
             onClick={handleExportPng}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#F5D76E] text-xs font-bold uppercase whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#F5D76E] text-xs font-semibold transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <ImageIcon size={14} />
             <span>Download Fixture PNG</span>
@@ -296,7 +294,7 @@ export function MatchScheduleView({
           <button
             type="button"
             onClick={handleCopyFixture}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
           >
             {copiedText ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
             <span>{copiedText ? 'Copied Schedule' : 'Copy Fixture'}</span>
@@ -305,7 +303,7 @@ export function MatchScheduleView({
           <button
             type="button"
             onClick={handleNativeShare}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <Share2 size={14} />
             <span>Share Fixture</span>
@@ -315,7 +313,7 @@ export function MatchScheduleView({
             href={whatsAppUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-emerald-500/50 text-xs font-semibold text-emerald-300 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/[0.14] text-xs font-medium text-emerald-300 transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <span>WhatsApp Share</span>
           </a>
@@ -325,7 +323,7 @@ export function MatchScheduleView({
       </section>
 
       {/* Filters & Layout Switcher */}
-      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <section className="apple-glass rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {(['rounds', 'cards', ...(groups.length > 0 ? ['groups'] : [])] as Array<
             'rounds' | 'cards' | 'groups'
@@ -334,10 +332,10 @@ export function MatchScheduleView({
               key={mode}
               type="button"
               onClick={() => setLayoutMode(mode)}
-              className={`px-3 py-1.5 rounded border text-xs font-semibold capitalize whitespace-nowrap ${
+              className={`px-3.5 py-1.5 rounded-xl border text-xs font-semibold capitalize transition-all whitespace-nowrap ${
                 layoutMode === mode
-                  ? 'border-[#D4AF37] bg-[#D4AF37] text-[#060911]'
-                  : 'border-slate-700 bg-[#080D17] text-slate-300 hover:text-white'
+                  ? 'border-[#D4AF37] bg-[#D4AF37] text-[#05070E]'
+                  : 'border-white/10 bg-black/30 text-slate-300 hover:text-white'
               }`}
             >
               {mode === 'rounds'
@@ -354,7 +352,7 @@ export function MatchScheduleView({
             aria-label="Filter by round"
             value={filterRound}
             onChange={(e) => setFilterRound(e.target.value)}
-            className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+            className="rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
           >
             <option value="ALL">All Rounds</option>
             {roundLabels.map((r) => (
@@ -369,7 +367,7 @@ export function MatchScheduleView({
               aria-label="Filter by group"
               value={filterGroup}
               onChange={(e) => setFilterGroup(e.target.value)}
-              className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+              className="rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
             >
               <option value="ALL">All Groups</option>
               {groups.map((g) => (
@@ -384,7 +382,7 @@ export function MatchScheduleView({
             aria-label="Filter by status"
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+            className="rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
           >
             <option value="ALL">All Statuses</option>
             {STATUS_OPTIONS.map((s) => (
@@ -399,12 +397,9 @@ export function MatchScheduleView({
       {/* Matches List */}
       <div className="space-y-6">
         {sections.map((section) => (
-          <section
-            key={section.title}
-            className="rounded-md border border-slate-800 bg-[#0B1220] overflow-hidden"
-          >
-            <div className="px-5 py-3 bg-[#0E1628] border-b border-slate-800 flex items-center justify-between">
-              <h2 className="font-display text-sm sm:text-base font-bold text-[#F5D76E] uppercase tracking-wide">
+          <section key={section.title} className="apple-glass rounded-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-white/[0.025] border-b border-white/[0.08] flex items-center justify-between">
+              <h2 className="font-display text-sm sm:text-base font-semibold text-[#F5D76E]">
                 {section.title}
               </h2>
               <span className="font-mono text-xs text-slate-400">
@@ -412,7 +407,7 @@ export function MatchScheduleView({
               </span>
             </div>
 
-            <div className="divide-y divide-slate-800/80">
+            <div className="divide-y divide-white/[0.06]">
               {section.items.map((m) => {
                 const draft = getDraft(m);
                 const isEditingMeta = editingMetaId === m.id;
@@ -432,7 +427,7 @@ export function MatchScheduleView({
 
                       <div className="flex items-center gap-2">
                         <span
-                          className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${STATUS_COLOR[m.status]}`}
+                          className={`px-2.5 py-0.5 rounded-lg border text-[11px] font-medium ${STATUS_COLOR[m.status]}`}
                         >
                           {m.status}
                         </span>
@@ -442,7 +437,7 @@ export function MatchScheduleView({
                             onClick={() =>
                               setEditingMetaId(isEditingMeta ? null : m.id)
                             }
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 text-[11px] text-slate-300 hover:text-white"
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-white/10 text-[11px] text-slate-300 hover:text-white transition-colors"
                           >
                             <Edit3 size={11} />
                             <span>{isEditingMeta ? 'Done' : 'Schedule'}</span>
@@ -453,25 +448,25 @@ export function MatchScheduleView({
 
                     {/* Editable Schedule Metadata Row */}
                     {isEditingMeta && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded border border-slate-800 bg-[#080D17] p-3">
+                      <div className="apple-subcard grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl p-3">
                         <input
                           type="date"
                           value={m.date}
                           onChange={(e) => onUpdateMatch(m.id, { date: e.target.value })}
-                          className="rounded border border-slate-700 bg-[#0B1220] px-2.5 py-1.5 text-xs text-white font-mono"
+                          className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-white font-mono"
                         />
                         <input
                           type="time"
                           value={m.time}
                           onChange={(e) => onUpdateMatch(m.id, { time: e.target.value })}
-                          className="rounded border border-slate-700 bg-[#0B1220] px-2.5 py-1.5 text-xs text-white font-mono"
+                          className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-white font-mono"
                         />
                         <input
                           type="text"
                           value={m.venue}
                           onChange={(e) => onUpdateMatch(m.id, { venue: e.target.value })}
                           placeholder="Venue"
-                          className="rounded border border-slate-700 bg-[#0B1220] px-2.5 py-1.5 text-xs text-white"
+                          className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-white"
                         />
                       </div>
                     )}
@@ -486,10 +481,9 @@ export function MatchScheduleView({
                       </div>
                     ) : (
                       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                        {/* Matchup Teams */}
                         <div className="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                           <div
-                            className={`text-right text-sm sm:text-base font-bold truncate ${
+                            className={`text-right text-sm sm:text-base font-semibold truncate ${
                               m.winnerTeamId && m.winnerTeamId === m.homeTeamId
                                 ? 'text-[#F5D76E]'
                                 : 'text-white'
@@ -506,7 +500,7 @@ export function MatchScheduleView({
                               value={draft.home}
                               onChange={(e) => setDraft(m, { home: e.target.value })}
                               placeholder="-"
-                              className="w-12 h-9 rounded border border-slate-700 bg-[#080D17] text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                              className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
                             />
                             <span className="font-mono text-xs text-slate-500">:</span>
                             <input
@@ -516,12 +510,12 @@ export function MatchScheduleView({
                               value={draft.away}
                               onChange={(e) => setDraft(m, { away: e.target.value })}
                               placeholder="-"
-                              className="w-12 h-9 rounded border border-slate-700 bg-[#080D17] text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                              className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
                             />
                           </div>
 
                           <div
-                            className={`text-left text-sm sm:text-base font-bold truncate ${
+                            className={`text-left text-sm sm:text-base font-semibold truncate ${
                               m.winnerTeamId && m.winnerTeamId === m.awayTeamId
                                 ? 'text-[#F5D76E]'
                                 : 'text-white'
@@ -531,7 +525,6 @@ export function MatchScheduleView({
                           </div>
                         </div>
 
-                        {/* Status & Save Controls */}
                         <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                           <select
                             aria-label="Match status"
@@ -539,7 +532,7 @@ export function MatchScheduleView({
                             onChange={(e) =>
                               setDraft(m, { status: e.target.value as MatchStatus })
                             }
-                            className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+                            className="rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
                           >
                             {STATUS_OPTIONS.map((st) => (
                               <option key={st} value={st}>
@@ -551,7 +544,7 @@ export function MatchScheduleView({
                           <button
                             type="button"
                             onClick={() => handleSaveMatchResult(m)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-bold whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
                           >
                             <Save size={13} />
                             <span>Save Result</span>
@@ -564,7 +557,7 @@ export function MatchScheduleView({
                               type="button"
                               onClick={() => handleResetMatch(m)}
                               title="Reset Match"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-700 text-xs text-slate-300 hover:border-red-500/50 hover:text-red-300"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
                             >
                               <RotateCcw size={12} />
                               <span>Reset</span>

@@ -2,24 +2,146 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Outfit", system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Subtle Apple-inspired frosted glass surface */
+.apple-glass {
+  background: rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 20px 50px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.apple-glass-gold {
+  background: linear-gradient(180deg, rgba(212, 175, 55, 0.06) 0%, rgba(255, 255, 255, 0.03) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  box-shadow: 0 20px 50px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(245, 215, 110, 0.12);
+}
+
+.apple-subcard {
+  background: rgba(6, 10, 20, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Smooth GPU-composited animations for Lottery Draw & Page Transitions */
+@keyframes applePageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-page-enter {
+  animation: applePageEnter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes countdownPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+    filter: blur(8px);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.04);
+    filter: blur(0px);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0.25;
+    transform: scale(0.94);
+    filter: blur(3px);
+  }
+}
+
+.animate-countdown-pop {
+  animation: countdownPop 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes teamCardReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.97);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+.animate-team-reveal {
+  animation: teamCardReveal 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes slotTicker {
+  0% {
+    transform: translate3d(0, 6px, 0);
+    opacity: 0.35;
+    filter: blur(1.5px);
+  }
+  45% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    filter: blur(0px);
+  }
+  100% {
+    transform: translate3d(0, -6px, 0);
+    opacity: 0.45;
+    filter: blur(1px);
+  }
+}
+
+.animate-slot-tick {
+  animation: slotTicker 110ms linear infinite;
+}
+
+@keyframes celebrationBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-celebration {
+  animation: celebrationBurst 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Custom sleek dark scrollbar */
@@ -29,16 +151,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #060911;
+  background: #05070e;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(148, 163, 184, 0.4);
 }
 
 .no-scrollbar::-webkit-scrollbar {

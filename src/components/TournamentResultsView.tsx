@@ -128,13 +128,13 @@ export function TournamentResultsView({
       <TournamentStatusBar steps={progressSteps} championName={championName} />
 
       {/* Honors & Summary Banner */}
-      <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-6 sm:p-8 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-slate-800 pb-5">
+      <section className="apple-glass-gold rounded-2xl p-6 sm:p-8 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-white/[0.08] pb-5">
           <div>
-            <div className="text-xs font-mono uppercase tracking-wider text-[#D4AF37]">
+            <div className="text-xs font-medium text-[#D4AF37]">
               ECC Sports Tournament Management · Elite Control Community
             </div>
-            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
               {workspace.config.tournamentName}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-400">
@@ -145,7 +145,7 @@ export function TournamentResultsView({
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-bold text-[#F5D76E] uppercase whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-semibold text-[#F5D76E] transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
           >
             {savedNotice ? <Check size={14} className="text-emerald-400" /> : <Archive size={14} />}
             <span>{savedNotice ? 'Saved to Archive' : 'Save Tournament Snapshot'}</span>
@@ -154,18 +154,18 @@ export function TournamentResultsView({
 
         {/* Podium Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-md border border-[#D4AF37]/60 bg-[#D4AF37]/10 p-4 space-y-1">
-            <div className="text-[11px] font-mono uppercase text-[#D4AF37] flex items-center gap-1.5">
+          <div className="rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/10 p-4 space-y-1">
+            <div className="text-[11px] font-medium text-[#D4AF37] flex items-center gap-1.5">
               <Trophy size={13} />
               <span>Champion</span>
             </div>
-            <div className="font-display text-lg font-extrabold text-white truncate">
+            <div className="font-display text-lg font-bold text-white truncate">
               {podium.champion || 'Pending Final Result'}
             </div>
           </div>
 
-          <div className="rounded-md border border-slate-700 bg-[#080D17] p-4 space-y-1">
-            <div className="text-[11px] font-mono uppercase text-slate-400 flex items-center gap-1.5">
+          <div className="apple-subcard rounded-xl p-4 space-y-1">
+            <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
               <Award size={13} />
               <span>Runner-Up</span>
             </div>
@@ -174,39 +174,37 @@ export function TournamentResultsView({
             </div>
           </div>
 
-          <div className="rounded-md border border-slate-800 bg-[#080D17] p-4 space-y-1">
-            <div className="text-[11px] font-mono uppercase text-slate-400">
+          <div className="apple-subcard rounded-xl p-4 space-y-1">
+            <div className="text-[11px] font-medium text-slate-400">
               Third Place / Leader
             </div>
             <div className="font-display text-lg font-bold text-slate-200 truncate">
-              {podium.thirdPlace ||
-                tables[0]?.rows[0]?.teamName ||
-                'Pending'}
+              {podium.thirdPlace || tables[0]?.rows[0]?.teamName || 'Pending'}
             </div>
           </div>
         </div>
 
         {/* Stat Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+          <div className="apple-subcard rounded-xl p-3.5">
             <div className="text-xs text-slate-400">Teams</div>
             <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
               {stats.totalTeams}
             </div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+          <div className="apple-subcard rounded-xl p-3.5">
             <div className="text-xs text-slate-400">Matches Completed</div>
             <div className="mt-1 font-mono text-xl font-bold text-[#F5D76E] tabular-nums">
               {stats.completedMatches}/{stats.totalMatches}
             </div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+          <div className="apple-subcard rounded-xl p-3.5">
             <div className="text-xs text-slate-400">Goals / Points</div>
             <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
               {stats.totalGoals}
             </div>
           </div>
-          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+          <div className="apple-subcard rounded-xl p-3.5">
             <div className="text-xs text-slate-400">Archive Count</div>
             <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
               {archive.length}
@@ -215,11 +213,11 @@ export function TournamentResultsView({
         </div>
 
         {/* Complete Export Bar */}
-        <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center gap-2.5">
+        <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => exportTournamentSummaryPdf(workspace, tables)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-bold uppercase whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <FileText size={14} />
             <span>Download Full Results PDF</span>
@@ -229,7 +227,7 @@ export function TournamentResultsView({
             <button
               type="button"
               onClick={() => exportFixturePdf(workspace.config, workspace.leagueMatches)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <FileText size={14} />
               <span>Fixture PDF</span>
@@ -240,7 +238,7 @@ export function TournamentResultsView({
             <button
               type="button"
               onClick={() => exportPointsTablePdf(workspace.config, tables)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <FileText size={14} />
               <span>Points Table PDF</span>
@@ -259,7 +257,7 @@ export function TournamentResultsView({
                     : 'Single Elimination'
                 )
               }
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
             >
               <FileText size={14} />
               <span>Bracket PDF</span>
@@ -269,7 +267,7 @@ export function TournamentResultsView({
           <button
             type="button"
             onClick={handleCopySummary}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition-all active:scale-[0.98] whitespace-nowrap"
           >
             {copiedSummary ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
             <span>{copiedSummary ? 'Copied Summary' : 'Copy Summary'}</span>
@@ -279,7 +277,7 @@ export function TournamentResultsView({
             href={whatsAppUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-emerald-500/50 text-xs font-semibold text-emerald-300 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/[0.14] text-xs font-medium text-emerald-300 transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <span>WhatsApp Share</span>
           </a>
@@ -288,30 +286,30 @@ export function TournamentResultsView({
 
       {/* Standings Snapshot */}
       {tables.length > 0 && tables[0].rows.length > 0 && (
-        <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 space-y-3">
-          <h2 className="font-display text-base font-bold text-[#F5D76E]">
+        <section className="apple-glass rounded-2xl p-5 sm:p-6 space-y-3.5">
+          <h2 className="font-display text-base font-semibold text-[#F5D76E]">
             Top Standings Snapshot
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {tables.map((t) => (
               <div
                 key={t.title}
-                className="rounded border border-slate-800 bg-[#080D17] overflow-hidden"
+                className="apple-subcard rounded-xl overflow-hidden"
               >
-                <div className="px-4 py-2.5 bg-[#0E1628] border-b border-slate-800 text-xs font-bold text-white">
+                <div className="px-4 py-2.5 bg-white/[0.03] border-b border-white/[0.07] text-xs font-semibold text-white">
                   {t.title}
                 </div>
-                <div className="divide-y divide-slate-800/70">
+                <div className="divide-y divide-white/[0.06]">
                   {t.rows.slice(0, 5).map((r) => (
                     <div
                       key={r.teamId}
-                      className="px-4 py-2 flex items-center justify-between text-xs"
+                      className="px-4 py-2.5 flex items-center justify-between text-xs"
                     >
                       <span className="text-slate-200 font-medium truncate">
                         <span className="font-mono text-slate-500 mr-2">{r.position}.</span>
                         {r.teamName}
                       </span>
-                      <span className="font-mono font-bold text-[#F5D76E] tabular-nums shrink-0">
+                      <span className="font-mono font-semibold text-[#F5D76E] tabular-nums shrink-0">
                         {r.points} pts · GD {r.gd > 0 ? `+${r.gd}` : r.gd}
                       </span>
                     </div>
@@ -324,9 +322,9 @@ export function TournamentResultsView({
       )}
 
       {/* Saved Tournament Snapshots Archive */}
-      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-          <h2 className="font-display text-base font-bold text-white">
+      <section className="apple-glass rounded-2xl p-5 sm:p-6 space-y-3.5">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+          <h2 className="font-display text-base font-semibold text-white">
             Saved Tournament Snapshots ({archive.length})
           </h2>
           <span className="text-xs text-slate-400">Stored locally in browser</span>
@@ -337,14 +335,14 @@ export function TournamentResultsView({
             No tournament snapshots saved yet. Click "Save Tournament Snapshot" above to archive this tournament.
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/80 border border-slate-800 rounded-md bg-[#080D17]">
+          <div className="divide-y divide-white/[0.06] border border-white/[0.08] rounded-xl bg-black/30">
             {archive.map((entry) => (
               <div
                 key={entry.id}
                 className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
               >
                 <div className="space-y-0.5">
-                  <div className="font-bold text-white text-sm">
+                  <div className="font-semibold text-white text-sm">
                     {entry.workspace.config.tournamentName}
                   </div>
                   <div className="font-mono text-slate-400">
@@ -356,7 +354,7 @@ export function TournamentResultsView({
                   <button
                     type="button"
                     onClick={() => onLoadArchive(entry)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#D4AF37] text-[#060911] font-bold"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] font-bold transition-all active:scale-[0.98]"
                   >
                     <FolderOpen size={13} />
                     <span>Load</span>
@@ -365,7 +363,7 @@ export function TournamentResultsView({
                     type="button"
                     onClick={() => onDeleteArchive(entry.id)}
                     aria-label="Delete archived tournament"
-                    className="p-1.5 rounded border border-slate-700 text-slate-400 hover:border-red-500 hover:text-red-400"
+                    className="p-1.5 rounded-xl border border-white/10 text-slate-400 hover:border-red-500/50 hover:text-red-400 transition-colors"
                   >
                     <Trash2 size={13} />
                   </button>

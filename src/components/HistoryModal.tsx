@@ -22,15 +22,15 @@ export function HistoryModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="history-modal-title"
     >
-      <div className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-md border border-slate-800 bg-[#0B1220] shadow-2xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+      <div className="apple-glass w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden animate-page-enter">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08]">
           <div>
-            <h2 id="history-modal-title" className="font-display text-lg font-bold text-white">
+            <h2 id="history-modal-title" className="font-display text-lg font-semibold text-white">
               Saved Lottery Draws ({history.length})
             </h2>
             <p className="text-xs text-slate-400">
@@ -41,7 +41,7 @@ export function HistoryModal({
             type="button"
             onClick={onClose}
             aria-label="Close saved draws"
-            className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
           >
             <X size={18} />
           </button>
@@ -56,7 +56,7 @@ export function HistoryModal({
             history.map((item) => (
               <div
                 key={item.id}
-                className="rounded-md border border-slate-800 bg-[#080D17] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                className="apple-subcard rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 text-xs font-mono text-[#D4AF37]">
@@ -80,7 +80,7 @@ export function HistoryModal({
                       onOpenDraw(item);
                       onClose();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#D4AF37] hover:bg-[#E2BF4C] text-[#060911] text-xs font-bold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
                   >
                     <FolderOpen size={13} />
                     <span>Open</span>
@@ -90,7 +90,7 @@ export function HistoryModal({
                     onClick={() => exportDrawToPdf(item)}
                     title="Download PDF"
                     aria-label="Download PDF"
-                    className="p-1.5 rounded border border-slate-700 text-slate-300 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors"
+                    className="p-2 rounded-xl border border-white/10 text-slate-300 hover:border-[#D4AF37]/60 hover:text-[#D4AF37] transition-colors"
                   >
                     <FileText size={14} />
                   </button>
@@ -99,7 +99,7 @@ export function HistoryModal({
                     onClick={() => exportDrawToPng(item)}
                     title="Download Image"
                     aria-label="Download Image"
-                    className="p-1.5 rounded border border-slate-700 text-slate-300 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors"
+                    className="p-2 rounded-xl border border-white/10 text-slate-300 hover:border-[#D4AF37]/60 hover:text-[#D4AF37] transition-colors"
                   >
                     <ImageIcon size={14} />
                   </button>
@@ -108,7 +108,7 @@ export function HistoryModal({
                     onClick={() => onDeleteDraw(item.id)}
                     title="Delete saved draw"
                     aria-label="Delete saved draw"
-                    className="p-1.5 rounded border border-slate-700 text-slate-400 hover:border-red-500 hover:text-red-400 transition-colors"
+                    className="p-2 rounded-xl border border-white/10 text-slate-400 hover:border-red-500/50 hover:text-red-400 transition-colors"
                   >
                     <Trash2 size={14} />
                   </button>
