@@ -138,7 +138,7 @@ export function LotteryBuilder({
       {/* Compact Hero Title */}
       <section className="border-b border-slate-800/90 pb-5">
         <div className="text-xs font-medium tracking-wider uppercase text-[#D4AF37]">
-          Hosted by Ghopkhali Sports Arena
+          ECC Sports Tournament Management · Hosted by Ghopkhali Sports Arena
         </div>
         <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight text-balance">
           Automatic Random Sports Team Lottery

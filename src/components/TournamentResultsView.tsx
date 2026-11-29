@@ -1,0 +1,380 @@
+import { useMemo, useState } from 'react';
+import {
+  Archive,
+  Award,
+  Check,
+  Copy,
+  FileText,
+  FolderOpen,
+  Trash2,
+  Trophy,
+} from 'lucide-react';
+import {
+  TournamentArchiveEntry,
+  TournamentStageStep,
+  TournamentWorkspace,
+} from '../types/tournamentSystem';
+import { computePointsTable } from '../utils/fixtureEngine';
+import { copyToClipboard } from '../utils/shareUtils';
+import {
+  exportBracketPdf,
+  exportFixturePdf,
+  exportPointsTablePdf,
+  exportTournamentSummaryPdf,
+  getPodiumFromWorkspace,
+  NamedPointsTable,
+} from '../utils/tournamentExports';
+import { TournamentStatusBar } from './TournamentStatusBar';
+
+interface TournamentResultsViewProps {
+  workspace: TournamentWorkspace;
+  progressSteps: TournamentStageStep[];
+  championName: string | null;
+  archive: TournamentArchiveEntry[];
+  onSaveSnapshot: () => void;
+  onLoadArchive: (entry: TournamentArchiveEntry) => void;
+  onDeleteArchive: (id: string) => void;
+}
+
+export function TournamentResultsView({
+  workspace,
+  progressSteps,
+  championName,
+  archive,
+  onSaveSnapshot,
+  onLoadArchive,
+  onDeleteArchive,
+}: TournamentResultsViewProps) {
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const tables: NamedPointsTable[] = useMemo(() => {
+    if (workspace.teams.length === 0) return [];
+    if (workspace.groups.length > 0) {
+      return workspace.groups.map((g) => ({
+        title: g.name,
+        rows: computePointsTable(workspace.teams, workspace.leagueMatches, workspace.config, {
+          groupId: g.id,
+          groupName: g.name,
+          qualifyCount: workspace.config.qualifyPerGroup,
+        }),
+      }));
+    }
+    return [
+      {
+        title: 'Overall Standings',
+        rows: computePointsTable(workspace.teams, workspace.leagueMatches, workspace.config, {
+          top4Labels: true,
+        }),
+      },
+    ];
+  }, [workspace]);
+
+  const podium = useMemo(() => getPodiumFromWorkspace(workspace), [workspace]);
+
+  const stats = useMemo(() => {
+    const allMatches = [...workspace.leagueMatches, ...workspace.knockoutMatches].filter(
+      (m) => !m.isBye
+    );
+    const completed = allMatches.filter((m) => m.status === 'Completed');
+    const goals = completed.reduce(
+      (sum, m) => sum + (m.homeScore || 0) + (m.awayScore || 0),
+      0
+    );
+    return {
+      totalTeams: workspace.teams.length,
+      totalMatches: allMatches.length,
+      completedMatches: completed.length,
+      totalGoals: goals,
+    };
+  }, [workspace]);
+
+  const summaryShareText = useMemo(() => {
+    const lines = [
+      `*${workspace.config.tournamentName.toUpperCase()} — ECC TOURNAMENT RESULTS*`,
+      `Organization: Elite Control Community (ECC)`,
+      `Host: Ghopkhali Sports Arena`,
+      `Sport: ${workspace.config.sportName}`,
+      `Champion: ${podium.champion || 'Pending Final'}`,
+      `Runner-Up: ${podium.runnerUp || 'Pending'}`,
+      ...(podium.thirdPlace ? [`Third Place: ${podium.thirdPlace}`] : []),
+      '',
+      `Matches Completed: ${stats.completedMatches}/${stats.totalMatches}`,
+      `Total Goals / Points Scored: ${stats.totalGoals}`,
+      '',
+      'ECC Sports Tournament Management · Website Design & PDF/Image Credit: Shadat Fatih',
+    ];
+    return lines.join('\n');
+  }, [workspace.config, podium, stats]);
+
+  const handleCopySummary = async () => {
+    const ok = await copyToClipboard(summaryShareText);
+    if (ok) {
+      setCopiedSummary(true);
+      window.setTimeout(() => setCopiedSummary(false), 2200);
+    }
+  };
+
+  const handleSave = () => {
+    onSaveSnapshot();
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 2500);
+  };
+
+  const whatsAppUrl = `https://wa.me/?text=${encodeURIComponent(summaryShareText)}`;
+
+  return (
+    <div className="space-y-6">
+      <TournamentStatusBar steps={progressSteps} championName={championName} />
+
+      {/* Honors & Summary Banner */}
+      <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-6 sm:p-8 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-slate-800 pb-5">
+          <div>
+            <div className="text-xs font-mono uppercase tracking-wider text-[#D4AF37]">
+              ECC Sports Tournament Management · Elite Control Community
+            </div>
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              {workspace.config.tournamentName}
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-slate-400">
+              {workspace.config.sportName} · {workspace.config.defaultVenue}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSave}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-bold text-[#F5D76E] uppercase whitespace-nowrap shrink-0"
+          >
+            {savedNotice ? <Check size={14} className="text-emerald-400" /> : <Archive size={14} />}
+            <span>{savedNotice ? 'Saved to Archive' : 'Save Tournament Snapshot'}</span>
+          </button>
+        </div>
+
+        {/* Podium Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-md border border-[#D4AF37]/60 bg-[#D4AF37]/10 p-4 space-y-1">
+            <div className="text-[11px] font-mono uppercase text-[#D4AF37] flex items-center gap-1.5">
+              <Trophy size={13} />
+              <span>Champion</span>
+            </div>
+            <div className="font-display text-lg font-extrabold text-white truncate">
+              {podium.champion || 'Pending Final Result'}
+            </div>
+          </div>
+
+          <div className="rounded-md border border-slate-700 bg-[#080D17] p-4 space-y-1">
+            <div className="text-[11px] font-mono uppercase text-slate-400 flex items-center gap-1.5">
+              <Award size={13} />
+              <span>Runner-Up</span>
+            </div>
+            <div className="font-display text-lg font-bold text-slate-100 truncate">
+              {podium.runnerUp || 'Pending'}
+            </div>
+          </div>
+
+          <div className="rounded-md border border-slate-800 bg-[#080D17] p-4 space-y-1">
+            <div className="text-[11px] font-mono uppercase text-slate-400">
+              Third Place / Leader
+            </div>
+            <div className="font-display text-lg font-bold text-slate-200 truncate">
+              {podium.thirdPlace ||
+                tables[0]?.rows[0]?.teamName ||
+                'Pending'}
+            </div>
+          </div>
+        </div>
+
+        {/* Stat Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+            <div className="text-xs text-slate-400">Teams</div>
+            <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
+              {stats.totalTeams}
+            </div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+            <div className="text-xs text-slate-400">Matches Completed</div>
+            <div className="mt-1 font-mono text-xl font-bold text-[#F5D76E] tabular-nums">
+              {stats.completedMatches}/{stats.totalMatches}
+            </div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+            <div className="text-xs text-slate-400">Goals / Points</div>
+            <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
+              {stats.totalGoals}
+            </div>
+          </div>
+          <div className="rounded border border-slate-800 bg-[#080D17] p-3.5">
+            <div className="text-xs text-slate-400">Archive Count</div>
+            <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
+              {archive.length}
+            </div>
+          </div>
+        </div>
+
+        {/* Complete Export Bar */}
+        <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => exportTournamentSummaryPdf(workspace, tables)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-bold uppercase whitespace-nowrap"
+          >
+            <FileText size={14} />
+            <span>Download Full Results PDF</span>
+          </button>
+
+          {workspace.leagueMatches.length > 0 && (
+            <button
+              type="button"
+              onClick={() => exportFixturePdf(workspace.config, workspace.leagueMatches)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+            >
+              <FileText size={14} />
+              <span>Fixture PDF</span>
+            </button>
+          )}
+
+          {tables.length > 0 && (
+            <button
+              type="button"
+              onClick={() => exportPointsTablePdf(workspace.config, tables)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+            >
+              <FileText size={14} />
+              <span>Points Table PDF</span>
+            </button>
+          )}
+
+          {workspace.knockoutMatches.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                exportBracketPdf(
+                  workspace.config,
+                  workspace.knockoutMatches,
+                  workspace.knockoutFormat === 'double_elimination'
+                    ? 'Double Elimination'
+                    : 'Single Elimination'
+                )
+              }
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+            >
+              <FileText size={14} />
+              <span>Bracket PDF</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+          >
+            {copiedSummary ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+            <span>{copiedSummary ? 'Copied Summary' : 'Copy Summary'}</span>
+          </button>
+
+          <a
+            href={whatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-emerald-500/50 text-xs font-semibold text-emerald-300 whitespace-nowrap"
+          >
+            <span>WhatsApp Share</span>
+          </a>
+        </div>
+      </section>
+
+      {/* Standings Snapshot */}
+      {tables.length > 0 && tables[0].rows.length > 0 && (
+        <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 space-y-3">
+          <h2 className="font-display text-base font-bold text-[#F5D76E]">
+            Top Standings Snapshot
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {tables.map((t) => (
+              <div
+                key={t.title}
+                className="rounded border border-slate-800 bg-[#080D17] overflow-hidden"
+              >
+                <div className="px-4 py-2.5 bg-[#0E1628] border-b border-slate-800 text-xs font-bold text-white">
+                  {t.title}
+                </div>
+                <div className="divide-y divide-slate-800/70">
+                  {t.rows.slice(0, 5).map((r) => (
+                    <div
+                      key={r.teamId}
+                      className="px-4 py-2 flex items-center justify-between text-xs"
+                    >
+                      <span className="text-slate-200 font-medium truncate">
+                        <span className="font-mono text-slate-500 mr-2">{r.position}.</span>
+                        {r.teamName}
+                      </span>
+                      <span className="font-mono font-bold text-[#F5D76E] tabular-nums shrink-0">
+                        {r.points} pts · GD {r.gd > 0 ? `+${r.gd}` : r.gd}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Saved Tournament Snapshots Archive */}
+      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-5 space-y-3">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+          <h2 className="font-display text-base font-bold text-white">
+            Saved Tournament Snapshots ({archive.length})
+          </h2>
+          <span className="text-xs text-slate-400">Stored locally in browser</span>
+        </div>
+
+        {archive.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-400">
+            No tournament snapshots saved yet. Click "Save Tournament Snapshot" above to archive this tournament.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-800/80 border border-slate-800 rounded-md bg-[#080D17]">
+            {archive.map((entry) => (
+              <div
+                key={entry.id}
+                className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-bold text-white text-sm">
+                    {entry.workspace.config.tournamentName}
+                  </div>
+                  <div className="font-mono text-slate-400">
+                    {entry.workspace.config.sportName} · {entry.workspace.teams.length} Teams · Saved{' '}
+                    {new Date(entry.savedAt).toLocaleString()}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onLoadArchive(entry)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#D4AF37] text-[#060911] font-bold"
+                  >
+                    <FolderOpen size={13} />
+                    <span>Load</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteArchive(entry.id)}
+                    aria-label="Delete archived tournament"
+                    className="p-1.5 rounded border border-slate-700 text-slate-400 hover:border-red-500 hover:text-red-400"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

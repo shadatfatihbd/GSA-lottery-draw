@@ -84,7 +84,7 @@ function renderPosterPageCanvas(
   ctx.fillStyle = '#D4AF37';
   ctx.font = '700 24px "Outfit", "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('GHOPKHALI SPORTS ARENA', padX, 86);
+  ctx.fillText('ECC SPORTS TOURNAMENT MANAGEMENT · ELITE CONTROL COMMUNITY', padX, 86);
 
   // Top-right ref + page part
   ctx.fillStyle = '#94A3B8';
@@ -223,16 +223,16 @@ function renderPosterPageCanvas(
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 26px "Outfit", "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Hosted by Ghopkhali Sports Arena', padX, footerY + 60);
+  ctx.fillText('ECC Sports Tournament Management · Hosted by Ghopkhali Sports Arena', padX, footerY + 60);
 
   ctx.fillStyle = '#94A3B8';
   ctx.font = '500 21px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Automatic Sports Lottery Generator · Website Design by Shadat Fatih', padX, footerY + 94);
+  ctx.fillText('Elite Control Community (ECC) · Website Design by Shadat Fatih', padX, footerY + 94);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#D4AF37';
   ctx.font = '700 23px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Image Credit: Shadat Fatih', width - padX, footerY + 75);
+  ctx.fillText('PDF & Image Credit: Shadat Fatih', width - padX, footerY + 75);
 
   return canvas;
 }

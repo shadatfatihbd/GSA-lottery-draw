@@ -32,8 +32,8 @@ export function formatDrawShareText(draw: LotteryDraw): string {
     lines.push('');
   }
 
-  lines.push('Hosted by Ghopkhali Sports Arena');
-  lines.push('Website Design by Shadat Fatih');
+  lines.push('ECC Sports Tournament Management (Elite Control Community)');
+  lines.push('Hosted by Ghopkhali Sports Arena · Website Design & Credits: Shadat Fatih');
   return lines.join('\n');
 }
 

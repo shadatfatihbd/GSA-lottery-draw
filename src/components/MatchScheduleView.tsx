@@ -1,0 +1,585 @@
+import { useMemo, useState } from 'react';
+import {
+  Calendar,
+  Check,
+  Copy,
+  Edit3,
+  FileText,
+  Image as ImageIcon,
+  RotateCcw,
+  Save,
+  Share2,
+} from 'lucide-react';
+import {
+  FixtureConfig,
+  FixtureMatch,
+  MatchStatus,
+  TournamentGroup,
+} from '../types/tournamentSystem';
+import { copyToClipboard } from '../utils/shareUtils';
+import {
+  exportFixturePdf,
+  exportFixturePng,
+  formatFixtureText,
+} from '../utils/tournamentExports';
+
+interface MatchScheduleViewProps {
+  config: FixtureConfig;
+  groups: TournamentGroup[];
+  matches: FixtureMatch[];
+  onUpdateMatch: (matchId: string, patch: Partial<FixtureMatch>) => void;
+  onGoToGenerator: () => void;
+  onGoToPointsTable: () => void;
+}
+
+const STATUS_OPTIONS: MatchStatus[] = [
+  'Scheduled',
+  'Live',
+  'Completed',
+  'Postponed',
+  'Cancelled',
+];
+
+const STATUS_COLOR: Record<MatchStatus, string> = {
+  Scheduled: 'text-slate-300 border-slate-700 bg-[#080D17]',
+  Live: 'text-amber-300 border-amber-500/50 bg-amber-500/10',
+  Completed: 'text-emerald-300 border-emerald-500/50 bg-emerald-500/10',
+  Postponed: 'text-orange-300 border-orange-500/40 bg-orange-500/10',
+  Cancelled: 'text-red-300 border-red-500/40 bg-red-500/10',
+};
+
+export function MatchScheduleView({
+  config,
+  groups,
+  matches,
+  onUpdateMatch,
+  onGoToGenerator,
+  onGoToPointsTable,
+}: MatchScheduleViewProps) {
+  const [layoutMode, setLayoutMode] = useState<'rounds' | 'cards' | 'groups'>(
+    groups.length > 0 ? 'groups' : 'rounds'
+  );
+  const [filterRound, setFilterRound] = useState<string>('ALL');
+  const [filterGroup, setFilterGroup] = useState<string>('ALL');
+  const [filterStatus, setFilterStatus] = useState<string>('ALL');
+  const [copiedText, setCopiedText] = useState(false);
+  const [pngNotice, setPngNotice] = useState<string | null>(null);
+
+  // Local draft scores/schedule edits keyed by matchId
+  const [editingMetaId, setEditingMetaId] = useState<string | null>(null);
+  const [scoreDrafts, setScoreDrafts] = useState<
+    Record<string, { home: string; away: string; status: MatchStatus }>
+  >({});
+
+  const roundLabels = useMemo(() => {
+    const seen = new Set<string>();
+    matches.forEach((m) => seen.add(m.roundLabel));
+    return Array.from(seen);
+  }, [matches]);
+
+  const filteredMatches = useMemo(() => {
+    return matches.filter((m) => {
+      if (filterRound !== 'ALL' && m.roundLabel !== filterRound) return false;
+      if (filterGroup !== 'ALL' && m.groupId !== filterGroup) return false;
+      if (filterStatus !== 'ALL' && m.status !== filterStatus) return false;
+      return true;
+    });
+  }, [matches, filterRound, filterGroup, filterStatus]);
+
+  const completedCount = useMemo(
+    () => matches.filter((m) => m.status === 'Completed' && !m.isBye).length,
+    [matches]
+  );
+  const playableCount = useMemo(() => matches.filter((m) => !m.isBye).length, [matches]);
+
+  const getDraft = (m: FixtureMatch) => {
+    return (
+      scoreDrafts[m.id] || {
+        home: m.homeScore !== null ? String(m.homeScore) : '',
+        away: m.awayScore !== null ? String(m.awayScore) : '',
+        status: m.status,
+      }
+    );
+  };
+
+  const setDraft = (
+    m: FixtureMatch,
+    patch: Partial<{ home: string; away: string; status: MatchStatus }>
+  ) => {
+    const current = getDraft(m);
+    setScoreDrafts((prev) => ({
+      ...prev,
+      [m.id]: { ...current, ...patch },
+    }));
+  };
+
+  const handleSaveMatchResult = (m: FixtureMatch) => {
+    const draft = getDraft(m);
+    const hasHome = draft.home.trim() !== '';
+    const hasAway = draft.away.trim() !== '';
+    const hs = hasHome ? Math.max(0, parseInt(draft.home, 10) || 0) : null;
+    const as = hasAway ? Math.max(0, parseInt(draft.away, 10) || 0) : null;
+
+    let nextStatus = draft.status;
+    if (hs !== null && as !== null && nextStatus === 'Scheduled') {
+      nextStatus = 'Completed';
+    }
+
+    let winnerTeamId: string | null = null;
+    if (nextStatus === 'Completed' && hs !== null && as !== null) {
+      if (hs > as) winnerTeamId = m.homeTeamId;
+      else if (as > hs) winnerTeamId = m.awayTeamId;
+    }
+
+    onUpdateMatch(m.id, {
+      homeScore: hs,
+      awayScore: as,
+      status: nextStatus,
+      winnerTeamId,
+    });
+
+    setScoreDrafts((prev) => {
+      const next = { ...prev };
+      delete next[m.id];
+      return next;
+    });
+  };
+
+  const handleResetMatch = (m: FixtureMatch) => {
+    onUpdateMatch(m.id, {
+      homeScore: null,
+      awayScore: null,
+      winnerTeamId: null,
+      status: 'Scheduled',
+    });
+    setScoreDrafts((prev) => {
+      const next = { ...prev };
+      delete next[m.id];
+      return next;
+    });
+  };
+
+  const handleCopyFixture = async () => {
+    const ok = await copyToClipboard(formatFixtureText(config, filteredMatches));
+    if (ok) {
+      setCopiedText(true);
+      window.setTimeout(() => setCopiedText(false), 2200);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    const text = formatFixtureText(config, filteredMatches);
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${config.tournamentName} — Match Schedule`,
+          text,
+        });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
+    await handleCopyFixture();
+  };
+
+  const handleExportPng = () => {
+    const parts = exportFixturePng(config, filteredMatches);
+    if (parts > 1) {
+      setPngNotice(`Exported ${parts} high-resolution fixture PNG files.`);
+      window.setTimeout(() => setPngNotice(null), 4000);
+    }
+  };
+
+  const whatsAppUrl = `https://wa.me/?text=${encodeURIComponent(
+    formatFixtureText(config, filteredMatches)
+  )}`;
+
+  const sections = useMemo(() => {
+    if (layoutMode === 'cards') {
+      return [{ title: 'All Scheduled Matches', items: filteredMatches }];
+    }
+    if (layoutMode === 'groups' && groups.length > 0) {
+      const map = new Map<string, FixtureMatch[]>();
+      groups.forEach((g) => map.set(g.name, []));
+      filteredMatches.forEach((m) => {
+        const key = m.groupName || 'Matches';
+        if (!map.has(key)) map.set(key, []);
+        map.get(key)!.push(m);
+      });
+      return Array.from(map.entries())
+        .filter(([, items]) => items.length > 0)
+        .map(([title, items]) => ({ title, items }));
+    }
+
+    // Round view
+    const map = new Map<string, FixtureMatch[]>();
+    filteredMatches.forEach((m) => {
+      const key = m.roundLabel || `Round ${m.roundNumber}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(m);
+    });
+    return Array.from(map.entries()).map(([title, items]) => ({ title, items }));
+  }, [layoutMode, filteredMatches, groups]);
+
+  if (matches.length === 0) {
+    return (
+      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-8 text-center space-y-4">
+        <Calendar size={32} className="mx-auto text-[#D4AF37]" />
+        <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
+          No Match Schedule Generated Yet
+        </h1>
+        <p className="text-sm text-slate-400 max-w-md mx-auto">
+          Go to Fixture Generator to select Round Robin, Group Stage, League, or Custom matches for your teams.
+        </p>
+        <button
+          type="button"
+          onClick={onGoToGenerator}
+          className="px-5 py-2.5 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-extrabold uppercase tracking-wide"
+        >
+          Open Fixture Generator
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header & Progress */}
+      <section className="rounded-md border border-[#D4AF37]/40 bg-[#0B1220] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-800 pb-4">
+          <div>
+            <div className="text-xs font-mono uppercase tracking-wider text-[#D4AF37]">
+              {config.sportName} · {config.defaultVenue}
+            </div>
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              {config.tournamentName} — Match Schedule
+            </h1>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="rounded border border-slate-800 bg-[#080D17] px-3.5 py-2 text-right">
+              <div className="text-[11px] text-slate-400">Matches Completed</div>
+              <div className="font-mono text-sm font-bold text-[#F5D76E] tabular-nums">
+                {completedCount} / {playableCount}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onGoToPointsTable}
+              className="px-4 py-2.5 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-xs font-bold text-[#F5D76E] uppercase whitespace-nowrap"
+            >
+              View Points Table
+            </button>
+          </div>
+        </div>
+
+        {/* Export Actions */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => exportFixturePdf(config, filteredMatches)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-bold uppercase whitespace-nowrap"
+          >
+            <FileText size={14} />
+            <span>Download Fixture PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPng}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[#D4AF37]/50 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#F5D76E] text-xs font-bold uppercase whitespace-nowrap"
+          >
+            <ImageIcon size={14} />
+            <span>Download Fixture PNG</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyFixture}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+          >
+            {copiedText ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+            <span>{copiedText ? 'Copied Schedule' : 'Copy Fixture'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleNativeShare}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-slate-500 text-xs font-semibold text-slate-200 whitespace-nowrap"
+          >
+            <Share2 size={14} />
+            <span>Share Fixture</span>
+          </button>
+
+          <a
+            href={whatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#080D17] hover:border-emerald-500/50 text-xs font-semibold text-emerald-300 whitespace-nowrap"
+          >
+            <span>WhatsApp Share</span>
+          </a>
+        </div>
+
+        {pngNotice && <div className="text-xs text-[#F5D76E]">{pngNotice}</div>}
+      </section>
+
+      {/* Filters & Layout Switcher */}
+      <section className="rounded-md border border-slate-800 bg-[#0B1220] p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(['rounds', 'cards', ...(groups.length > 0 ? ['groups'] : [])] as Array<
+            'rounds' | 'cards' | 'groups'
+          >).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setLayoutMode(mode)}
+              className={`px-3 py-1.5 rounded border text-xs font-semibold capitalize whitespace-nowrap ${
+                layoutMode === mode
+                  ? 'border-[#D4AF37] bg-[#D4AF37] text-[#060911]'
+                  : 'border-slate-700 bg-[#080D17] text-slate-300 hover:text-white'
+              }`}
+            >
+              {mode === 'rounds'
+                ? 'Round-Based View'
+                : mode === 'groups'
+                ? 'Group-Based View'
+                : 'Match Cards'}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter by round"
+            value={filterRound}
+            onChange={(e) => setFilterRound(e.target.value)}
+            className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="ALL">All Rounds</option>
+            {roundLabels.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+
+          {groups.length > 0 && (
+            <select
+              aria-label="Filter by group"
+              value={filterGroup}
+              onChange={(e) => setFilterGroup(e.target.value)}
+              className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+            >
+              <option value="ALL">All Groups</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            aria-label="Filter by status"
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="ALL">All Statuses</option>
+            {STATUS_OPTIONS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+      {/* Matches List */}
+      <div className="space-y-6">
+        {sections.map((section) => (
+          <section
+            key={section.title}
+            className="rounded-md border border-slate-800 bg-[#0B1220] overflow-hidden"
+          >
+            <div className="px-5 py-3 bg-[#0E1628] border-b border-slate-800 flex items-center justify-between">
+              <h2 className="font-display text-sm sm:text-base font-bold text-[#F5D76E] uppercase tracking-wide">
+                {section.title}
+              </h2>
+              <span className="font-mono text-xs text-slate-400">
+                {section.items.length} Match{section.items.length === 1 ? '' : 'es'}
+              </span>
+            </div>
+
+            <div className="divide-y divide-slate-800/80">
+              {section.items.map((m) => {
+                const draft = getDraft(m);
+                const isEditingMeta = editingMetaId === m.id;
+                return (
+                  <article key={m.id} className="p-4 sm:p-5 space-y-3">
+                    {/* Top Metadata Line */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2 text-slate-400 font-mono">
+                        <span className="font-bold text-[#D4AF37]">{m.matchCode}</span>
+                        <span>·</span>
+                        <span>{m.date}</span>
+                        <span>·</span>
+                        <span>{m.time}</span>
+                        <span>·</span>
+                        <span className="font-sans text-slate-300">{m.venue}</span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${STATUS_COLOR[m.status]}`}
+                        >
+                          {m.status}
+                        </span>
+                        {!m.isBye && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingMetaId(isEditingMeta ? null : m.id)
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 text-[11px] text-slate-300 hover:text-white"
+                          >
+                            <Edit3 size={11} />
+                            <span>{isEditingMeta ? 'Done' : 'Schedule'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Editable Schedule Metadata Row */}
+                    {isEditingMeta && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded border border-slate-800 bg-[#080D17] p-3">
+                        <input
+                          type="date"
+                          value={m.date}
+                          onChange={(e) => onUpdateMatch(m.id, { date: e.target.value })}
+                          className="rounded border border-slate-700 bg-[#0B1220] px-2.5 py-1.5 text-xs text-white font-mono"
+                        />
+                        <input
+                          type="time"
+                          value={m.time}
+                          onChange={(e) => onUpdateMatch(m.id, { time: e.target.value })}
+                          className="rounded border border-slate-700 bg-[#0B1220] px-2.5 py-1.5 text-xs text-white font-mono"
+                        />
+                        <input
+                          type="text"
+                          value={m.venue}
+                          onChange={(e) => onUpdateMatch(m.id, { venue: e.target.value })}
+                          placeholder="Venue"
+                          className="rounded border border-slate-700 bg-[#0B1220] px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                    )}
+
+                    {/* Main Matchup & Score Entry Row */}
+                    {m.isBye ? (
+                      <div className="flex items-center justify-center gap-4 py-2 text-sm text-slate-300">
+                        <span className="font-bold text-white">{m.homeTeamName}</span>
+                        <span className="font-mono text-xs text-[#D4AF37]">vs</span>
+                        <span className="font-bold text-white">{m.awayTeamName}</span>
+                        <span className="text-xs text-slate-500 font-mono">· Auto BYE</span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                        {/* Matchup Teams */}
+                        <div className="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                          <div
+                            className={`text-right text-sm sm:text-base font-bold truncate ${
+                              m.winnerTeamId && m.winnerTeamId === m.homeTeamId
+                                ? 'text-[#F5D76E]'
+                                : 'text-white'
+                            }`}
+                          >
+                            {m.homeTeamName}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              aria-label={`${m.homeTeamName} score`}
+                              value={draft.home}
+                              onChange={(e) => setDraft(m, { home: e.target.value })}
+                              placeholder="-"
+                              className="w-12 h-9 rounded border border-slate-700 bg-[#080D17] text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                            />
+                            <span className="font-mono text-xs text-slate-500">:</span>
+                            <input
+                              type="number"
+                              min={0}
+                              aria-label={`${m.awayTeamName} score`}
+                              value={draft.away}
+                              onChange={(e) => setDraft(m, { away: e.target.value })}
+                              placeholder="-"
+                              className="w-12 h-9 rounded border border-slate-700 bg-[#080D17] text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                            />
+                          </div>
+
+                          <div
+                            className={`text-left text-sm sm:text-base font-bold truncate ${
+                              m.winnerTeamId && m.winnerTeamId === m.awayTeamId
+                                ? 'text-[#F5D76E]'
+                                : 'text-white'
+                            }`}
+                          >
+                            {m.awayTeamName}
+                          </div>
+                        </div>
+
+                        {/* Status & Save Controls */}
+                        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                          <select
+                            aria-label="Match status"
+                            value={draft.status}
+                            onChange={(e) =>
+                              setDraft(m, { status: e.target.value as MatchStatus })
+                            }
+                            className="rounded border border-slate-700 bg-[#080D17] px-2.5 py-1.5 text-xs text-slate-200"
+                          >
+                            {STATUS_OPTIONS.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSaveMatchResult(m)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#D4AF37] hover:bg-[#E5C14D] text-[#060911] text-xs font-bold whitespace-nowrap"
+                          >
+                            <Save size={13} />
+                            <span>Save Result</span>
+                          </button>
+
+                          {(m.status === 'Completed' ||
+                            m.homeScore !== null ||
+                            m.awayScore !== null) && (
+                            <button
+                              type="button"
+                              onClick={() => handleResetMatch(m)}
+                              title="Reset Match"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-700 text-xs text-slate-300 hover:border-red-500/50 hover:text-red-300"
+                            >
+                              <RotateCcw size={12} />
+                              <span>Reset</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

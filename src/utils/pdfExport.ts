@@ -28,7 +28,7 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
       doc.setTextColor(212, 175, 55);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      doc.text('GHOPKHALI SPORTS ARENA', margin, 9);
+      doc.text('ECC SPORTS TOURNAMENT MANAGEMENT', margin, 9);
 
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(11.5);
@@ -44,7 +44,7 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
       doc.setTextColor(212, 175, 55);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
-      doc.text('GHOPKHALI SPORTS ARENA  ·  OFFICIAL LOTTERY RESULTS', margin, 11);
+      doc.text('ECC SPORTS TOURNAMENT MANAGEMENT  ·  ELITE CONTROL COMMUNITY', margin, 11);
 
       doc.setTextColor(148, 163, 184);
       doc.setFont('helvetica', 'normal');
@@ -238,12 +238,12 @@ export function exportDrawToPdf(draw: LotteryDraw): void {
     doc.setTextColor(15, 23, 42);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.text('Hosted by Ghopkhali Sports Arena', margin, fy + 2.5);
+    doc.text('ECC Sports Tournament Management · Hosted by Ghopkhali Sports Arena', margin, fy + 2.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(71, 85, 105);
     doc.setFontSize(7.8);
-    doc.text('Website Design by Shadat Fatih   |   PDF Credit: Shadat Fatih', margin, fy + 7);
+    doc.text('Elite Control Community  |  Website Design: Shadat Fatih  |  PDF & Image Credit: Shadat Fatih', margin, fy + 7);
 
     doc.setTextColor(100, 116, 139);
     doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, fy + 2.5, { align: 'right' });

@@ -101,7 +101,7 @@ export function LotteryResults({
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-slate-800 pb-5">
           <div className="space-y-1.5">
             <div className="text-xs font-mono font-semibold uppercase tracking-wider text-[#D4AF37]">
-              Ghopkhali Sports Arena · Draw Ref {draw.drawCode}
+              ECC · Ghopkhali Sports Arena · Draw Ref {draw.drawCode}
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight text-balance">
               TOURNAMENT: {draw.tournamentName}
