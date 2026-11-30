@@ -7,6 +7,8 @@ import {
   LotteryDraw,
   Player,
   RemainderStrategy,
+  SeniorJuniorDraw,
+  SeniorJuniorState,
   SportCategory,
   Team,
   TeamSize,
@@ -85,6 +87,7 @@ export interface HydratedBackendState {
   playersText: string;
   currentDraw: LotteryDraw | null;
   history: LotteryDraw[];
+  seniorJuniorState: SeniorJuniorState;
   workspace: TournamentWorkspace;
   archive: TournamentArchiveEntry[];
   announcements: Announcement[];
@@ -900,11 +903,51 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
     raw.Announcements.length === 0 &&
     raw.Settings.length === 0;
 
+  const rawSjSeniors = safeJsonParse<unknown>(
+    settingsMap.get('seniorJuniorSeniorsJson'),
+    []
+  );
+  const rawSjJuniors = safeJsonParse<unknown>(
+    settingsMap.get('seniorJuniorJuniorsJson'),
+    []
+  );
+  const rawSjHistory = safeJsonParse<unknown>(
+    settingsMap.get('seniorJuniorHistoryJson'),
+    []
+  );
+  const sjSeniors = Array.isArray(rawSjSeniors)
+    ? rawSjSeniors.map((n) => String(n).trim()).filter(Boolean)
+    : [];
+  const sjJuniors = Array.isArray(rawSjJuniors)
+    ? rawSjJuniors.map((n) => String(n).trim()).filter(Boolean)
+    : [];
+  const sjHistory: SeniorJuniorDraw[] = Array.isArray(rawSjHistory)
+    ? rawSjHistory
+        .filter(
+          (d): d is SeniorJuniorDraw =>
+            Boolean(d && typeof d === 'object' && Array.isArray((d as SeniorJuniorDraw).pairs))
+        )
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    : [];
+  const sjCurrentId = settingsMap.get('seniorJuniorCurrentId') || '';
+  const sjCurrentDraw =
+    sjCurrentId === '__NONE__'
+      ? null
+      : sjHistory.find((d) => d.id === sjCurrentId) || sjHistory[0] || null;
+
+  const seniorJuniorState: SeniorJuniorState = {
+    seniors: sjSeniors,
+    juniors: sjJuniors,
+    currentDraw: sjCurrentDraw,
+    history: sjHistory,
+  };
+
   return {
     lotteryConfig,
     playersText,
     currentDraw,
     history,
+    seniorJuniorState,
     workspace,
     archive,
     announcements,
@@ -1109,11 +1152,20 @@ export function serializeAnnouncementsRows(announcements: Announcement[]): Sheet
   }));
 }
 
+function capJsonArrayByLength<T>(items: T[], maxChars = 42000): string {
+  const sliced = items.slice(0, 20);
+  while (sliced.length > 1 && JSON.stringify(sliced).length > maxChars) {
+    sliced.pop();
+  }
+  return JSON.stringify(sliced);
+}
+
 export function serializeSettingsRows(
   lotteryConfig: TournamentConfig,
   workspace: TournamentWorkspace,
   archive: TournamentArchiveEntry[],
-  boardMembers?: BoardMember[]
+  boardMembers?: BoardMember[],
+  seniorJuniorState?: SeniorJuniorState
 ): SheetRow[] {
   const entries: Array<[string, string | number | boolean]> = [
     ['lotteryTournamentName', lotteryConfig.tournamentName],
@@ -1161,6 +1213,26 @@ export function serializeSettingsRows(
     ['knockoutSourceLabel', workspace.knockoutSourceLabel],
     ['groupsJson', JSON.stringify(workspace.groups)],
     ['archiveJson', JSON.stringify(archive.slice(0, 20))],
+    ...(seniorJuniorState
+      ? [
+          [
+            'seniorJuniorSeniorsJson',
+            JSON.stringify(seniorJuniorState.seniors || []),
+          ] as [string, string],
+          [
+            'seniorJuniorJuniorsJson',
+            JSON.stringify(seniorJuniorState.juniors || []),
+          ] as [string, string],
+          [
+            'seniorJuniorHistoryJson',
+            capJsonArrayByLength(seniorJuniorState.history || []),
+          ] as [string, string],
+          [
+            'seniorJuniorCurrentId',
+            seniorJuniorState.currentDraw?.id || '__NONE__',
+          ] as [string, string],
+        ]
+      : []),
     ...(boardMembers && boardMembers.length > 0
       ? [
           ['boardMembersSchemaVersion', BOARD_MEMBERS_SCHEMA_VERSION] as [string, string],
@@ -1257,12 +1329,19 @@ export async function syncSettingsSheet(
   lotteryConfig: TournamentConfig,
   workspace: TournamentWorkspace,
   archive: TournamentArchiveEntry[],
-  boardMembers?: BoardMember[]
+  boardMembers?: BoardMember[],
+  seniorJuniorState?: SeniorJuniorState
 ): Promise<void> {
   await writeSheet(
     token,
     'Settings',
-    serializeSettingsRows(lotteryConfig, workspace, archive, boardMembers),
+    serializeSettingsRows(
+      lotteryConfig,
+      workspace,
+      archive,
+      boardMembers,
+      seniorJuniorState
+    ),
     'replace'
   );
 }
@@ -1273,6 +1352,7 @@ export async function syncAllSheets(
     lotteryConfig: TournamentConfig;
     playersText: string;
     history: LotteryDraw[];
+    seniorJuniorState?: SeniorJuniorState;
     workspace: TournamentWorkspace;
     archive: TournamentArchiveEntry[];
     announcements: Announcement[];
@@ -1291,7 +1371,8 @@ export async function syncAllSheets(
       state.lotteryConfig,
       state.workspace,
       state.archive,
-      state.boardMembers
+      state.boardMembers,
+      state.seniorJuniorState
     ),
   ]);
 }

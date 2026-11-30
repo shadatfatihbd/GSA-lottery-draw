@@ -1,3 +1,4 @@
+import { LotteryMode } from '../types/tournament';
 import { AppSection } from '../types/tournamentSystem';
 
 export type HomeScrollTarget = 'top' | 'board-members' | 'official-notices' | 'contact';
@@ -8,6 +9,7 @@ export type ParsedRoute =
       kind: 'section';
       section: AppSection;
       lotteryView?: 'builder' | 'results';
+      lotteryMode?: LotteryMode;
       scrollTarget?: HomeScrollTarget;
       matchCode?: string;
       adminModal?: AdminRouteTarget;
@@ -19,7 +21,7 @@ export type ParsedRoute =
     };
 
 function getBasePath(): string {
-  const raw = import.meta.env.BASE_URL || '/';
+  const raw = import.meta.env?.BASE_URL || '/';
   if (raw === './' || raw === '.') return '/';
   const normalized = raw.startsWith('/') ? raw : `/${raw}`;
   return normalized.endsWith('/') ? normalized : `${normalized}/`;
@@ -132,7 +134,21 @@ export function parseRoute(
       kind: 'section',
       section: 'lottery',
       lotteryView: 'results',
+      lotteryMode: 'team',
       canonicalPath: '/tournament/lottery/results',
+    };
+  }
+
+  if (
+    lower === '/tournament/lottery/senior-junior' ||
+    lower === '/lottery/senior-junior' ||
+    lower === '/senior-junior-lottery'
+  ) {
+    return {
+      kind: 'section',
+      section: 'lottery',
+      lotteryMode: 'senior_junior',
+      canonicalPath: '/tournament/lottery/senior-junior',
     };
   }
 
@@ -262,6 +278,7 @@ export function getPathForSection(
   section: AppSection,
   options?: {
     lotteryView?: 'builder' | 'results';
+    lotteryMode?: LotteryMode;
     scrollTarget?: HomeScrollTarget;
     matchCode?: string;
   }
@@ -273,6 +290,9 @@ export function getPathForSection(
       if (options?.scrollTarget === 'contact') return '/contact';
       return '/';
     case 'lottery':
+      if (options?.lotteryMode === 'senior_junior') {
+        return '/tournament/lottery/senior-junior';
+      }
       return options?.lotteryView === 'results'
         ? '/tournament/lottery/results'
         : '/tournament/lottery';

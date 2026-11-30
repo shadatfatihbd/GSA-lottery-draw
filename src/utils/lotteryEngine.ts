@@ -3,6 +3,9 @@ import {
   LotteryDraw,
   Player,
   RemainderStrategy,
+  SeniorJuniorDraw,
+  SeniorJuniorPair,
+  SeniorJuniorParticipant,
   Team,
   TeamCalculation,
   TeamSize,
@@ -260,6 +263,87 @@ export function runAutomaticLottery(
     totalTeams: teams.length,
     teams,
     reservePlayers,
+  };
+
+  return { draw, error: null };
+}
+
+export function runSeniorJuniorLottery(
+  config: TournamentConfig,
+  seniorNames: string[],
+  juniorNames: string[]
+): { draw: SeniorJuniorDraw | null; error: string | null } {
+  const cleanSeniors = seniorNames.map((n) => n.trim()).filter((n) => n.length > 0);
+  const cleanJuniors = juniorNames.map((n) => n.trim()).filter((n) => n.length > 0);
+
+  if (cleanSeniors.length === 0 && cleanJuniors.length === 0) {
+    return {
+      draw: null,
+      error: 'Please add participants to both the Senior List and Junior List before starting the draw.',
+    };
+  }
+  if (cleanSeniors.length === 0) {
+    return {
+      draw: null,
+      error: 'Senior List is empty. Add at least 1 Senior participant to run the draw.',
+    };
+  }
+  if (cleanJuniors.length === 0) {
+    return {
+      draw: null,
+      error: 'Junior List is empty. Add at least 1 Junior participant to run the draw.',
+    };
+  }
+
+  const stamp = Date.now().toString(36);
+  const seniors: SeniorJuniorParticipant[] = cleanSeniors.map((name, idx) => ({
+    id: `sj_s_${stamp}_${idx + 1}`,
+    name,
+  }));
+  const juniors: SeniorJuniorParticipant[] = cleanJuniors.map((name, idx) => ({
+    id: `sj_j_${stamp}_${idx + 1}`,
+    name,
+  }));
+
+  // Independently shuffle both lists with cryptographic randomness so pairings never follow list or alphabetical order
+  const shuffledSeniors = shuffleArray(seniors);
+  const shuffledJuniors = shuffleArray(juniors);
+
+  const pairCount = Math.min(shuffledSeniors.length, shuffledJuniors.length);
+  const pairs: SeniorJuniorPair[] = [];
+
+  for (let i = 0; i < pairCount; i++) {
+    pairs.push({
+      id: `pair_${stamp}_${i + 1}`,
+      pairNumber: i + 1,
+      senior: shuffledSeniors[i],
+      junior: shuffledJuniors[i],
+    });
+  }
+
+  const unpairedSeniors = shuffledSeniors.slice(pairCount);
+  const unpairedJuniors = shuffledJuniors.slice(pairCount);
+
+  const now = new Date();
+  const drawCode = `ECC-SJ-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+  const draw: SeniorJuniorDraw = {
+    id: `sjdraw_${now.getTime().toString(36)}`,
+    drawCode,
+    tournamentName: config.tournamentName.trim() || 'ECC Championship Cup',
+    sportName: getDisplaySportName(config),
+    lotteryTitle: config.lotteryTitle.trim() || 'Senior–Junior Official Pairing Draw',
+    dateFormatted: now.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+    }),
+    createdAt: now.toISOString(),
+    seniorsCount: cleanSeniors.length,
+    juniorsCount: cleanJuniors.length,
+    pairs,
+    unpairedSeniors,
+    unpairedJuniors,
   };
 
   return { draw, error: null };

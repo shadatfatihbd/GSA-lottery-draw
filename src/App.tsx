@@ -23,6 +23,7 @@ import { LotteryResults } from './components/LotteryResults';
 import { MatchScheduleView } from './components/MatchScheduleView';
 import { NotFoundView } from './components/NotFoundView';
 import { PointsTableView } from './components/PointsTableView';
+import { SeniorJuniorLotteryView } from './components/SeniorJuniorLotteryView';
 import { TournamentResultsView } from './components/TournamentResultsView';
 import { DEFAULT_BOARD_MEMBERS } from './constants/boardMembers';
 import { DEFAULT_TOURNAMENT_CONFIG } from './constants/sports';
@@ -41,7 +42,13 @@ import {
   syncSettingsSheet,
   syncTeamsSheet,
 } from './services/gasApi';
-import { LotteryDraw, TournamentConfig } from './types/tournament';
+import {
+  LotteryDraw,
+  LotteryMode,
+  SeniorJuniorDraw,
+  SeniorJuniorState,
+  TournamentConfig,
+} from './types/tournament';
 import {
   Announcement,
   AppSection,
@@ -95,6 +102,17 @@ export default function App() {
       ? initialRoute.lotteryView
       : 'builder'
   );
+  const [lotteryMode, setLotteryMode] = useState<LotteryMode>(() =>
+    initialRoute.kind === 'section' && initialRoute.lotteryMode
+      ? initialRoute.lotteryMode
+      : 'team'
+  );
+  const [seniorJuniorState, setSeniorJuniorState] = useState<SeniorJuniorState>({
+    seniors: [],
+    juniors: [],
+    currentDraw: null,
+    history: [],
+  });
   const [activeSection, setActiveSection] = useState<AppSection>(() =>
     initialRoute.kind === 'section' ? initialRoute.section : 'home'
   );
@@ -148,12 +166,15 @@ export default function App() {
   const mutationQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const workspaceRef = useRef<TournamentWorkspace>(workspace);
   workspaceRef.current = workspace;
+  const seniorJuniorRef = useRef<SeniorJuniorState>(seniorJuniorState);
+  seniorJuniorRef.current = seniorJuniorState;
 
   const navigateToSection = useCallback(
     (
       sec: AppSection,
       options?: {
         lotteryView?: 'builder' | 'results';
+        lotteryMode?: LotteryMode;
         scrollTarget?: HomeScrollTarget;
         matchCode?: string | null;
         replace?: boolean;
@@ -164,8 +185,13 @@ export default function App() {
       setActiveSection(sec);
       const nextLotteryView =
         options?.lotteryView ?? (sec === 'lottery' ? activeView : undefined);
+      const nextLotteryMode =
+        options?.lotteryMode ?? (sec === 'lottery' ? lotteryMode : undefined);
       if (options?.lotteryView) {
         setActiveView(options.lotteryView);
+      }
+      if (options?.lotteryMode) {
+        setLotteryMode(options.lotteryMode);
       }
       setHomeScrollTarget(sec === 'home' ? options?.scrollTarget ?? 'top' : null);
       setHighlightedMatchCode(
@@ -174,6 +200,7 @@ export default function App() {
 
       const targetPath = getPathForSection(sec, {
         lotteryView: nextLotteryView,
+        lotteryMode: nextLotteryMode,
         scrollTarget: options?.scrollTarget,
         matchCode: options?.matchCode || undefined,
       });
@@ -185,17 +212,35 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [activeView]
+    [activeView, lotteryMode]
   );
 
   const selectLotterySubView = useCallback((view: 'builder' | 'results') => {
     setJustCompletedDraw(false);
     setRevealAnimate(false);
     setNotFoundPath(null);
+    setLotteryMode('team');
     setActiveView(view);
     setActiveSection('lottery');
-    pushAppUrl(getPathForSection('lottery', { lotteryView: view }));
+    pushAppUrl(
+      getPathForSection('lottery', { lotteryView: view, lotteryMode: 'team' })
+    );
   }, []);
+
+  const selectLotteryMode = useCallback(
+    (mode: LotteryMode) => {
+      setNotFoundPath(null);
+      setLotteryMode(mode);
+      setActiveSection('lottery');
+      pushAppUrl(
+        getPathForSection('lottery', {
+          lotteryView: activeView,
+          lotteryMode: mode,
+        })
+      );
+    },
+    [activeView]
+  );
 
   const tournamentProgress = useMemo(
     () => computeTournamentProgress(workspace),
@@ -221,6 +266,8 @@ export default function App() {
       setConfig(hydrated.lotteryConfig);
       setPlayersText(hydrated.playersText);
       setHistory(hydrated.history);
+      seniorJuniorRef.current = hydrated.seniorJuniorState;
+      setSeniorJuniorState(hydrated.seniorJuniorState);
       setWorkspace(hydrated.workspace);
       setArchive(hydrated.archive);
       setAnnouncements(hydrated.announcements);
@@ -273,6 +320,9 @@ export default function App() {
       if (parsed.lotteryView) {
         setActiveView(parsed.lotteryView);
       }
+      if (parsed.lotteryMode) {
+        setLotteryMode(parsed.lotteryMode);
+      }
       setHomeScrollTarget(parsed.scrollTarget ?? null);
       setHighlightedMatchCode(parsed.matchCode ?? null);
 
@@ -313,6 +363,7 @@ export default function App() {
           setCurrentDraw(decoded);
           setRevealAnimate(false);
           setJustCompletedDraw(false);
+          setLotteryMode('team');
           setActiveView('results');
           setActiveSection('lottery');
         }
@@ -427,7 +478,15 @@ export default function App() {
     if (settingsDebounceRef.current) window.clearTimeout(settingsDebounceRef.current);
     settingsDebounceRef.current = window.setTimeout(() => {
       void runAdminMutation(
-        (token) => syncSettingsSheet(token, next, workspace, archive, boardMembers),
+        (token) =>
+          syncSettingsSheet(
+            token,
+            next,
+            workspaceRef.current,
+            archive,
+            boardMembers,
+            seniorJuniorRef.current
+          ),
         'Settings saved'
       );
     }, 900);
@@ -455,9 +514,12 @@ export default function App() {
       setRevealAnimate(animateTeams);
       setJustCompletedDraw(true);
       setNotFoundPath(null);
+      setLotteryMode('team');
       setActiveView('results');
       setActiveSection('lottery');
-      pushAppUrl(getPathForSection('lottery', { lotteryView: 'results' }));
+      pushAppUrl(
+        getPathForSection('lottery', { lotteryView: 'results', lotteryMode: 'team' })
+      );
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
       if (adminSession?.token) {
@@ -465,7 +527,14 @@ export default function App() {
           await Promise.all([
             syncLotterySheet(token, nextHistory),
             syncPlayersSheet(token, playersText, config),
-            syncSettingsSheet(token, config, workspace, archive, boardMembers),
+            syncSettingsSheet(
+              token,
+              config,
+              workspaceRef.current,
+              archive,
+              boardMembers,
+              seniorJuniorRef.current
+            ),
           ]);
         }, 'Lottery draw saved to Google Sheets');
       }
@@ -575,9 +644,175 @@ export default function App() {
     void runAdminMutation(async (token) => {
       await Promise.all([
         syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
-        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       ]);
     }, 'Teams synced to Google Sheets');
+  };
+
+  // Senior–Junior Lottery Draw Handlers (Admin-protected persistence to Google Sheets)
+  const handleUpdateSeniorJuniorLists = (seniors: string[], juniors: string[]) => {
+    if (!isAdmin) return;
+    const nextState: SeniorJuniorState = {
+      ...seniorJuniorRef.current,
+      seniors,
+      juniors,
+    };
+    seniorJuniorRef.current = nextState;
+    setSeniorJuniorState(nextState);
+    void runAdminMutation(
+      (token) =>
+        syncSettingsSheet(
+          token,
+          config,
+          workspaceRef.current,
+          archive,
+          boardMembers,
+          nextState
+        ),
+      'Senior–Junior lists saved'
+    );
+  };
+
+  const handleCommitSeniorJuniorDraw = (draw: SeniorJuniorDraw) => {
+    if (!isAdmin) return;
+    const prev = seniorJuniorRef.current;
+    const nextHistory = [draw, ...prev.history].slice(0, 20);
+    const nextState: SeniorJuniorState = {
+      ...prev,
+      currentDraw: draw,
+      history: nextHistory,
+    };
+    seniorJuniorRef.current = nextState;
+    setSeniorJuniorState(nextState);
+    void runAdminMutation(
+      (token) =>
+        syncSettingsSheet(
+          token,
+          config,
+          workspaceRef.current,
+          archive,
+          boardMembers,
+          nextState
+        ),
+      'Senior–Junior draw saved to Google Sheets'
+    );
+  };
+
+  const handleResetSeniorJuniorDraw = () => {
+    if (!isAdmin) return;
+    const nextState: SeniorJuniorState = {
+      ...seniorJuniorRef.current,
+      currentDraw: null,
+    };
+    seniorJuniorRef.current = nextState;
+    setSeniorJuniorState(nextState);
+    void runAdminMutation(
+      (token) =>
+        syncSettingsSheet(
+          token,
+          config,
+          workspaceRef.current,
+          archive,
+          boardMembers,
+          nextState
+        ),
+      'Active Senior–Junior draw cleared'
+    );
+  };
+
+  const handleSelectSeniorJuniorHistoryDraw = (draw: SeniorJuniorDraw) => {
+    const nextState: SeniorJuniorState = {
+      ...seniorJuniorRef.current,
+      currentDraw: draw,
+    };
+    seniorJuniorRef.current = nextState;
+    setSeniorJuniorState(nextState);
+    if (isAdmin) {
+      void runAdminMutation(
+        (token) =>
+          syncSettingsSheet(
+            token,
+            config,
+            workspaceRef.current,
+            archive,
+            boardMembers,
+            nextState
+          ),
+        `Loaded draw ${draw.drawCode}`
+      );
+    }
+  };
+
+  const handleDeleteSeniorJuniorHistoryDraw = (drawId: string) => {
+    if (!isAdmin) return;
+    const prev = seniorJuniorRef.current;
+    const nextHistory = prev.history.filter((d) => d.id !== drawId);
+    const nextCurrent =
+      prev.currentDraw?.id === drawId ? nextHistory[0] || null : prev.currentDraw;
+    const nextState: SeniorJuniorState = {
+      ...prev,
+      currentDraw: nextCurrent,
+      history: nextHistory,
+    };
+    seniorJuniorRef.current = nextState;
+    setSeniorJuniorState(nextState);
+    void runAdminMutation(
+      (token) =>
+        syncSettingsSheet(
+          token,
+          config,
+          workspaceRef.current,
+          archive,
+          boardMembers,
+          nextState
+        ),
+      'Saved Senior–Junior draw deleted'
+    );
+  };
+
+  const handleSendSeniorJuniorPairsToFixtures = (draw: SeniorJuniorDraw) => {
+    if (!isAdmin || draw.pairs.length === 0) return;
+    const pairedTeams: TournamentTeam[] = draw.pairs.map((p, idx) => ({
+      id: `sj_pair_${p.pairNumber}_${idx + 1}`,
+      name: `${p.senior.name} & ${p.junior.name}`,
+      seed: p.pairNumber,
+      groupId: 'grp_1',
+    }));
+
+    const nextWorkspace: TournamentWorkspace = {
+      ...workspaceRef.current,
+      config: {
+        ...workspaceRef.current.config,
+        tournamentName: draw.tournamentName || workspaceRef.current.config.tournamentName,
+        sportName: draw.sportName || workspaceRef.current.config.sportName,
+      },
+      teams: pairedTeams,
+      updatedAt: new Date().toISOString(),
+    };
+    workspaceRef.current = nextWorkspace;
+    setWorkspace(nextWorkspace);
+    navigateToSection('fixture_generator');
+
+    void runAdminMutation(async (token) => {
+      await Promise.all([
+        syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
+      ]);
+    }, 'Paired Senior–Junior teams sent to Fixture Generator');
   };
 
   const handleUpdateWorkspaceConfig = (nextConfig: FixtureConfig) => {
@@ -593,7 +828,14 @@ export default function App() {
     settingsDebounceRef.current = window.setTimeout(() => {
       void runAdminMutation(async (token) => {
         await Promise.all([
-          syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+          syncSettingsSheet(
+            token,
+            config,
+            nextWorkspace,
+            archive,
+            boardMembers,
+            seniorJuniorRef.current
+          ),
           syncFixturesAndResultsSheets(token, nextWorkspace),
         ]);
       }, 'Tournament config saved');
@@ -663,7 +905,14 @@ export default function App() {
         nextWorkspace.top4Finalized !== base.top4Finalized
       ) {
         tasks.push(
-          syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers)
+          syncSettingsSheet(
+            token,
+            config,
+            nextWorkspace,
+            archive,
+            boardMembers,
+            seniorJuniorRef.current
+          )
         );
       }
       await Promise.all(tasks);
@@ -710,7 +959,14 @@ export default function App() {
         progressed.autoGeneratedKnockout
       ) {
         tasks.push(
-          syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers)
+          syncSettingsSheet(
+            token,
+            config,
+            nextWorkspace,
+            archive,
+            boardMembers,
+            seniorJuniorRef.current
+          )
         );
       }
       await Promise.all(tasks);
@@ -734,7 +990,14 @@ export default function App() {
     void runAdminMutation(async (token) => {
       await Promise.all([
         syncFixturesAndResultsSheets(token, nextWorkspace),
-        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       ]);
     }, 'Tie-break matches created & saved');
   };
@@ -766,7 +1029,14 @@ export default function App() {
     void runAdminMutation(async (token) => {
       const tasks: Promise<void>[] = [
         syncFixturesAndResultsSheets(token, nextWorkspace),
-        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       ];
       if (
         progressed.autoGeneratedKnockout ||
@@ -796,7 +1066,14 @@ export default function App() {
     void runAdminMutation(async (token) => {
       await Promise.all([
         syncFixturesAndResultsSheets(token, nextWorkspace),
-        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       ]);
     }, 'Tie-break matches reset');
   };
@@ -840,7 +1117,14 @@ export default function App() {
 
     void runAdminMutation(async (token) => {
       const tasks: Promise<void>[] = [
-        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
         syncFixturesAndResultsSheets(token, nextWorkspace),
       ];
       if (
@@ -864,7 +1148,15 @@ export default function App() {
     setWorkspace(nextWorkspace);
 
     void runAdminMutation(
-      (token) => syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+      (token) =>
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       'Top 4 qualification locked'
     );
   };
@@ -898,7 +1190,15 @@ export default function App() {
       };
       setWorkspace(nextWorkspace);
       void runAdminMutation(
-        (token) => syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        (token) =>
+          syncSettingsSheet(
+            token,
+            config,
+            nextWorkspace,
+            archive,
+            boardMembers,
+            seniorJuniorRef.current
+          ),
         'Stage confirmation saved'
       );
       return;
@@ -921,7 +1221,14 @@ export default function App() {
 
     void runAdminMutation(async (token) => {
       const tasks: Promise<void>[] = [
-        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       ];
       if (progressed.autoGeneratedTieBreak) {
         tasks.push(syncFixturesAndResultsSheets(token, nextWorkspace));
@@ -965,7 +1272,14 @@ export default function App() {
     void runAdminMutation(async (token) => {
       await Promise.all([
         syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
-        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          nextWorkspace,
+          archive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       ]);
     }, 'ECC Playoff bracket saved');
   };
@@ -1006,7 +1320,14 @@ export default function App() {
 
     void runAdminMutation(
       (token) =>
-        syncSettingsSheet(token, config, workspace, nextArchive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          workspace,
+          nextArchive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       'Snapshot archived to Google Sheets'
     );
   };
@@ -1018,7 +1339,14 @@ export default function App() {
 
     void runAdminMutation(
       (token) =>
-        syncSettingsSheet(token, config, workspace, nextArchive, boardMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          workspace,
+          nextArchive,
+          boardMembers,
+          seniorJuniorRef.current
+        ),
       'Snapshot deleted'
     );
   };
@@ -1066,7 +1394,8 @@ export default function App() {
           nextLotteryCfg,
           nextWorkspace,
           archive,
-          boardMembers
+          boardMembers,
+          seniorJuniorRef.current
         ),
       'Settings saved to Google Sheets'
     );
@@ -1077,7 +1406,14 @@ export default function App() {
     setBoardMembers(nextMembers);
     await runAdminMutation(
       (token) =>
-        syncSettingsSheet(token, config, workspace, archive, nextMembers),
+        syncSettingsSheet(
+          token,
+          config,
+          workspace,
+          archive,
+          nextMembers,
+          seniorJuniorRef.current
+        ),
       'ECC Board members saved to Google Sheets'
     );
   };
@@ -1089,6 +1425,7 @@ export default function App() {
           lotteryConfig: config,
           playersText,
           history,
+          seniorJuniorState: seniorJuniorRef.current,
           workspace,
           archive,
           announcements,
@@ -1322,8 +1659,58 @@ export default function App() {
             )}
 
             {activeSection === 'lottery' && (
-              <>
-                {isDrawing && pendingDraw ? (
+              <div className="space-y-5">
+                {/* Lottery Mode Switcher: Preserves Team Allocation Lottery + Adds Senior-Junior Lottery Draw */}
+                {!isDrawing && (
+                  <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 apple-glass rounded-2xl p-2 sm:px-3 sm:py-2.5">
+                    <div className="px-2 text-xs font-medium text-slate-300">
+                      Lottery Mode
+                    </div>
+                    <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-black/45 border border-white/[0.08]">
+                      <button
+                        type="button"
+                        onClick={() => selectLotteryMode('team')}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                          lotteryMode === 'team'
+                            ? 'bg-[#D4AF37] text-[#05070E] font-bold'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Team Allocation Lottery
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectLotteryMode('senior_junior')}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                          lotteryMode === 'senior_junior'
+                            ? 'bg-[#D4AF37] text-[#05070E] font-bold'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Senior–Junior Lottery Draw
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {lotteryMode === 'senior_junior' && !isDrawing ? (
+                  <SeniorJuniorLotteryView
+                    config={config}
+                    state={seniorJuniorState}
+                    isAdmin={isAdmin}
+                    isSyncing={isSyncing}
+                    onUpdateLists={handleUpdateSeniorJuniorLists}
+                    onCommitDraw={handleCommitSeniorJuniorDraw}
+                    onResetCurrentDraw={handleResetSeniorJuniorDraw}
+                    onSelectHistoryDraw={handleSelectSeniorJuniorHistoryDraw}
+                    onDeleteHistoryDraw={handleDeleteSeniorJuniorHistoryDraw}
+                    onSendPairsToFixtures={handleSendSeniorJuniorPairsToFixtures}
+                    onRequestAdminLogin={() => {
+                      setSessionNotice(null);
+                      setLoginModalOpen(true);
+                    }}
+                  />
+                ) : isDrawing && pendingDraw ? (
                   <LotteryDrawStage
                     draw={pendingDraw}
                     onComplete={handleFinishAnimation}
@@ -1405,7 +1792,7 @@ export default function App() {
                     }}
                   />
                 )}
-              </>
+              </div>
             )}
 
             {activeSection === 'fixture_generator' && (
@@ -1452,7 +1839,14 @@ export default function App() {
                         syncTeamsSheet(token, nextWorkspace.teams, nextWorkspace.groups),
                         syncFixturesAndResultsSheets(token, nextWorkspace),
                         syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
-                        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+                        syncSettingsSheet(
+                          token,
+                          config,
+                          nextWorkspace,
+                          archive,
+                          boardMembers,
+                          seniorJuniorRef.current
+                        ),
                       ]);
                     }, 'Fixtures generated & saved to Google Sheets');
                   }}
@@ -1557,7 +1951,14 @@ export default function App() {
                     void runAdminMutation(async (token) => {
                       await Promise.all([
                         syncKnockoutSheet(token, nextWorkspace.knockoutMatches),
-                        syncSettingsSheet(token, config, nextWorkspace, archive, boardMembers),
+                        syncSettingsSheet(
+                          token,
+                          config,
+                          nextWorkspace,
+                          archive,
+                          boardMembers,
+                          seniorJuniorRef.current
+                        ),
                       ]);
                     }, 'Playoff bracket saved to Google Sheets');
                   }}

@@ -60,3 +60,39 @@ export interface LotteryDraw {
   teams: Team[];
   reservePlayers: Player[];
 }
+
+export type LotteryMode = 'team' | 'senior_junior';
+
+export interface SeniorJuniorParticipant {
+  id: string;
+  name: string;
+}
+
+export interface SeniorJuniorPair {
+  id: string;
+  pairNumber: number;
+  senior: SeniorJuniorParticipant;
+  junior: SeniorJuniorParticipant;
+}
+
+export interface SeniorJuniorDraw {
+  id: string;
+  drawCode: string;
+  tournamentName: string;
+  sportName: string;
+  lotteryTitle: string;
+  dateFormatted: string;
+  createdAt: string;
+  seniorsCount: number;
+  juniorsCount: number;
+  pairs: SeniorJuniorPair[];
+  unpairedSeniors: SeniorJuniorParticipant[];
+  unpairedJuniors: SeniorJuniorParticipant[];
+}
+
+export interface SeniorJuniorState {
+  seniors: string[];
+  juniors: string[];
+  currentDraw: SeniorJuniorDraw | null;
+  history: SeniorJuniorDraw[];
+}
