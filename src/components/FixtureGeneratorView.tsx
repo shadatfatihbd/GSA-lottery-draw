@@ -81,7 +81,6 @@ interface DraftFixturePreview {
   payload: GeneratedPayload;
   previewMatches: FixtureMatch[];
   totalPlayable: number;
-  totalByes: number;
   roundCount: number;
   willOverwriteLeague: boolean;
   willOverwriteKnockout: boolean;
@@ -93,11 +92,11 @@ const FORMAT_OPTIONS: Array<{
   label: string;
   desc: string;
 }> = [
-  { id: 'single_round_robin', label: 'Single Round Robin', desc: 'Every participant plays each other once' },
-  { id: 'double_round_robin', label: 'Double Round Robin', desc: 'Home & Away legs (2x)' },
-  { id: 'round_robin', label: 'Round Robin', desc: 'Standard circle-method rotation' },
-  { id: 'group_stage', label: 'Group Stage', desc: 'Divide into groups + qualify top N' },
-  { id: 'league', label: 'League Format', desc: 'Full season standings table' },
+  { id: 'single_round_robin', label: 'Single Round Robin', desc: 'Every team plays each other once (No BYE)' },
+  { id: 'double_round_robin', label: 'Double Round Robin', desc: 'Every team plays twice · Cycle 2 reversed' },
+  { id: 'round_robin', label: 'Round Robin', desc: 'Complete schedule · 1x or 2x frequency' },
+  { id: 'group_stage', label: 'Group Stage', desc: 'Round-robin groups + qualify top N' },
+  { id: 'league', label: 'League Format', desc: 'Full league season standings table' },
   { id: 'single_elimination', label: 'Single Elimination', desc: 'Knockout bracket + optional 3rd place' },
   { id: 'double_elimination', label: 'Double Elimination', desc: 'Winners + Losers brackets & Grand Final' },
   { id: 'custom', label: 'Custom Fixture', desc: 'Build custom matchups manually' },
@@ -178,7 +177,18 @@ export function FixtureGeneratorView({
   const allowDraws = config.allowDraws ?? activePreset.allowDraws;
 
   const isGroupFormat = config.fixtureFormat === 'group_stage';
-  const isDoubleRoundCapable =
+  const effectiveMatchFrequency: 1 | 2 =
+    config.fixtureFormat === 'double_round_robin' ||
+    (config.fixtureFormat !== 'single_round_robin' &&
+      (config.matchFrequency === 2 ||
+        ((config.fixtureFormat === 'league' || config.fixtureFormat === 'group_stage') &&
+          config.matchFrequency === undefined &&
+          config.reverseSecondLeg)))
+      ? 2
+      : 1;
+  const isRoundRobinCapable =
+    config.fixtureFormat === 'round_robin' ||
+    config.fixtureFormat === 'single_round_robin' ||
     config.fixtureFormat === 'double_round_robin' ||
     config.fixtureFormat === 'league' ||
     config.fixtureFormat === 'group_stage';
@@ -220,38 +230,41 @@ export function FixtureGeneratorView({
     if (cleanCount < 2) {
       return `Add at least 2 unique ${entityPlural.toLowerCase()} to calculate match count.`;
     }
-    const oddNote = cleanCount % 2 === 1 ? ' (1 BYE per round for odd count)' : '';
+    const baseRounds = cleanCount % 2 === 0 ? cleanCount - 1 : cleanCount;
+    const isDouble = effectiveMatchFrequency === 2;
     switch (config.fixtureFormat) {
-      case 'round_robin':
       case 'single_round_robin':
-        return `${(cleanCount * (cleanCount - 1)) / 2} playable matches across ${
-          cleanCount % 2 === 0 ? cleanCount - 1 : cleanCount
-        } rounds${oddNote}.`;
+        return `${(cleanCount * (cleanCount - 1)) / 2} Pending matches across ${baseRounds} rounds (every ${entitySingular.toLowerCase()} plays once · No BYE).`;
       case 'double_round_robin':
-        return `${cleanCount * (cleanCount - 1)} playable matches across ${
-          (cleanCount % 2 === 0 ? cleanCount - 1 : cleanCount) * 2
-        } rounds (Home & Away)${oddNote}.`;
+        return `${cleanCount * (cleanCount - 1)} Pending matches across ${
+          baseRounds * 2
+        } rounds (every ${entitySingular.toLowerCase()} plays twice · No BYE).`;
+      case 'round_robin':
       case 'league':
         return `${
-          config.reverseSecondLeg
+          isDouble
             ? cleanCount * (cleanCount - 1)
             : (cleanCount * (cleanCount - 1)) / 2
-        } league matches${oddNote}.`;
+        } Pending ${isDouble ? 'double' : 'single'} round-robin matches across ${
+          isDouble ? baseRounds * 2 : baseRounds
+        } rounds (No BYE).`;
       case 'group_stage': {
         const gc = Math.max(2, Math.min(cleanCount, config.groupCount));
         const avgPerGroup = Math.ceil(cleanCount / gc);
-        return `${gc} groups (~${avgPerGroup} ${entityPlural.toLowerCase()}/group). Top ${config.qualifyPerGroup} per group qualify for Knockout.`;
+        return `${gc} groups (~${avgPerGroup} ${entityPlural.toLowerCase()}/group · ${
+          isDouble ? '2x Double' : '1x Single'
+        }). Top ${config.qualifyPerGroup} qualify for Knockout.`;
       }
       case 'single_elimination':
         return `${
           cleanCount - 1 + (config.includeThirdPlace && cleanCount >= 4 ? 1 : 0)
-        } knockout matches (auto-BYEs if not power of 2).`;
+        } Pending knockout matches (top seeds advance directly if not power of 2 · No BYE).`;
       case 'double_elimination':
-        return `Winners Bracket + Losers Bracket + Grand Final (2 losses to eliminate).`;
+        return `Winners Bracket + Losers Bracket + Grand Final (No BYE · 2 losses to eliminate).`;
       case 'custom':
         return `${leagueMatches.length} custom match${leagueMatches.length === 1 ? '' : 'es'} scheduled so far.`;
     }
-  }, [teams, config, leagueMatches.length, entityPlural]);
+  }, [teams, config, effectiveMatchFrequency, leagueMatches.length, entityPlural, entitySingular]);
 
   const updateCfg = <K extends keyof FixtureConfig>(key: K, value: FixtureConfig[K]) => {
     onUpdateConfig({ ...config, [key]: value });
@@ -488,6 +501,17 @@ export function FixtureGeneratorView({
       return;
     }
 
+    const pairKey = [home.id, away.id].sort().join('::');
+    const existingPairCount = leagueMatches.filter(
+      (m) => m.homeTeamId && m.awayTeamId && [m.homeTeamId, m.awayTeamId].sort().join('::') === pairKey
+    ).length;
+    if (existingPairCount >= effectiveMatchFrequency) {
+      setErrorMsg(
+        `Duplicate prevented: ${home.name} vs ${away.name} has already reached the maximum ${effectiveMatchFrequency}x match frequency.`
+      );
+      return;
+    }
+
     onAddCustomMatch({
       roundNumber: 1,
       roundLabel: customRound.trim() || 'Custom Matchday',
@@ -499,12 +523,15 @@ export function FixtureGeneratorView({
       homeScore: null,
       awayScore: null,
       winnerTeamId: null,
+      resultType: null,
+      isBye: false,
+      byeResult: null,
       date: customDate || config.startDate,
       time: customTime || config.startTime,
       venue: customVenue.trim() || config.defaultVenue || 'Main Ground',
-      status: 'Scheduled',
+      status: 'Pending',
     });
-    showTempNotice(`Added custom match: ${home.name} vs ${away.name}`);
+    showTempNotice(`Added custom match: ${home.name} vs ${away.name} (Pending)`);
   };
 
   const buildDraftPayload = (shuffleOrder = false): DraftFixturePreview | null => {
@@ -525,6 +552,7 @@ export function FixtureGeneratorView({
       allowDraws,
       statLabels,
       participantMode,
+      matchFrequency: effectiveMatchFrequency,
     };
 
     let payload: GeneratedPayload;
@@ -541,7 +569,7 @@ export function FixtureGeneratorView({
         updatedTeams,
         nextGroups,
         effectiveConfig,
-        effectiveConfig.reverseSecondLeg
+        effectiveMatchFrequency === 2
       );
       previewMatches = matches;
       payload = {
@@ -578,9 +606,7 @@ export function FixtureGeneratorView({
         targetSection: 'knockout_stage',
       };
     } else {
-      const doubleRound =
-        effectiveConfig.fixtureFormat === 'double_round_robin' ||
-        (effectiveConfig.fixtureFormat === 'league' && effectiveConfig.reverseSecondLeg);
+      const doubleRound = effectiveMatchFrequency === 2;
 
       const matches = generateRoundRobinMatches(orderedParticipants, effectiveConfig, {
         doubleRound,
@@ -596,8 +622,7 @@ export function FixtureGeneratorView({
       };
     }
 
-    const totalPlayable = previewMatches.filter((m) => !m.isBye).length;
-    const totalByes = previewMatches.filter((m) => m.isBye).length;
+    const totalPlayable = previewMatches.length;
     const roundCount = new Set(previewMatches.map((m) => m.roundLabel)).size;
     const willOverwriteLeague =
       payload.targetSection === 'match_schedule' && leagueMatches.length > 0;
@@ -608,7 +633,6 @@ export function FixtureGeneratorView({
       payload,
       previewMatches,
       totalPlayable,
-      totalByes,
       roundCount,
       willOverwriteLeague,
       willOverwriteKnockout,
@@ -999,7 +1023,24 @@ export function FixtureGeneratorView({
                   <button
                     key={fmt.id}
                     type="button"
-                    onClick={() => updateCfg('fixtureFormat', fmt.id)}
+                    onClick={() => {
+                      if (fmt.id === 'single_round_robin') {
+                        onUpdateConfig({
+                          ...config,
+                          fixtureFormat: fmt.id,
+                          matchFrequency: 1,
+                        });
+                      } else if (fmt.id === 'double_round_robin') {
+                        onUpdateConfig({
+                          ...config,
+                          fixtureFormat: fmt.id,
+                          matchFrequency: 2,
+                          reverseSecondLeg: true,
+                        });
+                      } else {
+                        updateCfg('fixtureFormat', fmt.id);
+                      }
+                    }}
                     className={`text-left rounded-xl border p-3.5 transition-all active:scale-[0.98] ${
                       active
                         ? 'border-[#D4AF37]/75 bg-[#D4AF37]/12 text-white'
@@ -1211,18 +1252,88 @@ export function FixtureGeneratorView({
               </div>
             )}
 
-            {/* Format Flags + Scoring Rules */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-white/[0.08]">
-              {isDoubleRoundCapable && (
-                <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={config.reverseSecondLeg}
-                    onChange={(e) => updateCfg('reverseSecondLeg', e.target.checked)}
-                    className="h-4 w-4 accent-[#D4AF37]"
-                  />
-                  <span>Home / Away 2nd Leg (Double Match)</span>
-                </label>
+            {/* Round-Robin Frequency, Reversal & Playoff Flags */}
+            <div className="space-y-4 pt-3 border-t border-white/[0.08]">
+              {isRoundRobinCapable && (
+                <div className="apple-subcard rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#F5D76E]">
+                      Round-Robin Match Frequency & Cycle Order
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-400">
+                      Zero BYEs · Duplicate Guard Active ({effectiveMatchFrequency}x max per pair)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateConfig({
+                          ...config,
+                          matchFrequency: 1,
+                          fixtureFormat:
+                            config.fixtureFormat === 'double_round_robin'
+                              ? 'single_round_robin'
+                              : config.fixtureFormat,
+                        })
+                      }
+                      className={`text-left rounded-xl border px-3.5 py-2.5 text-xs transition-all ${
+                        effectiveMatchFrequency === 1
+                          ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-white'
+                          : 'border-white/10 bg-black/35 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="font-semibold text-[#F5D76E]">
+                        1x Single Round-Robin
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Every {entitySingular.toLowerCase()} plays every opponent strictly once
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateConfig({
+                          ...config,
+                          matchFrequency: 2,
+                          fixtureFormat:
+                            config.fixtureFormat === 'single_round_robin'
+                              ? 'double_round_robin'
+                              : config.fixtureFormat,
+                          reverseSecondLeg: true,
+                        })
+                      }
+                      className={`text-left rounded-xl border px-3.5 py-2.5 text-xs transition-all ${
+                        effectiveMatchFrequency === 2
+                          ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-white'
+                          : 'border-white/10 bg-black/35 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="font-semibold text-[#F5D76E]">
+                        2x Double Round-Robin
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Every {entitySingular.toLowerCase()} plays every opponent twice (Cycle 1 + Cycle 2)
+                      </div>
+                    </button>
+                  </div>
+
+                  {effectiveMatchFrequency === 2 && (
+                    <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer select-none pt-1">
+                      <input
+                        type="checkbox"
+                        checked={config.reverseSecondLeg}
+                        onChange={(e) => updateCfg('reverseSecondLeg', e.target.checked)}
+                        className="h-4 w-4 accent-[#D4AF37]"
+                      />
+                      <span>
+                        Reverse Home / Away in 2nd Cycle (uncheck to reverse fixture order instead)
+                      </span>
+                    </label>
+                  )}
+                </div>
               )}
 
               {(isKnockoutFormat || isGroupFormat) && (
@@ -1658,7 +1769,7 @@ export function FixtureGeneratorView({
                   {previewDraft.payload.config.tournamentName} — Review Generated Schedule
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  All playable matches and BYE fixtures start as <span className="text-emerald-300 font-semibold">Scheduled</span>. Verify pairings before publishing.
+                  All generated matches start with <span className="text-sky-300 font-semibold">Pending</span> status and zero auto-assigned results. Verify pairings before publishing.
                 </p>
               </div>
               <button
@@ -1676,18 +1787,12 @@ export function FixtureGeneratorView({
               <div className="flex flex-wrap items-center gap-4">
                 <span className="text-slate-300">
                   <strong className="font-mono text-[#F5D76E]">{previewDraft.totalPlayable}</strong>{' '}
-                  Playable Match{previewDraft.totalPlayable === 1 ? '' : 'es'}
+                  Pending Match{previewDraft.totalPlayable === 1 ? '' : 'es'}
                 </span>
                 <span className="text-slate-300">
                   <strong className="font-mono text-white">{previewDraft.roundCount}</strong>{' '}
                   Round{previewDraft.roundCount === 1 ? '' : 's'}
                 </span>
-                {previewDraft.totalByes > 0 && (
-                  <span className="text-slate-400">
-                    <strong className="font-mono text-sky-300">{previewDraft.totalByes}</strong>{' '}
-                    BYE Fixture{previewDraft.totalByes === 1 ? '' : 's'} (WIN/LOST in Results)
-                  </span>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1722,8 +1827,7 @@ export function FixtureGeneratorView({
                       {round.label}
                     </span>
                     <span className="font-mono text-[11px] text-slate-400">
-                      {round.items.filter((x) => !x.isBye).length} Match
-                      {round.items.filter((x) => !x.isBye).length === 1 ? '' : 'es'}
+                      {round.items.length} Match{round.items.length === 1 ? '' : 'es'}
                     </span>
                   </div>
 
@@ -1734,11 +1838,7 @@ export function FixtureGeneratorView({
                         <div
                           key={m.id}
                           style={{ animationDelay: `${delayMs}ms` }}
-                          className={`animate-page-enter rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs ${
-                            m.isBye
-                              ? 'border-sky-500/25 bg-sky-500/[0.04] text-slate-300'
-                              : 'border-white/[0.1] bg-black/40 text-white'
-                          }`}
+                          className="animate-page-enter rounded-xl border border-white/[0.1] bg-black/40 text-white px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
@@ -1757,14 +1857,8 @@ export function FixtureGeneratorView({
                             </div>
                           </div>
 
-                          <span
-                            className={`px-2 py-0.5 rounded-md border font-mono text-[10px] shrink-0 ${
-                              m.isBye
-                                ? 'border-sky-400/35 bg-sky-500/10 text-sky-300'
-                                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                            }`}
-                          >
-                            {m.isBye ? 'BYE Fixture' : 'Scheduled'}
+                          <span className="px-2 py-0.5 rounded-md border border-sky-400/35 bg-sky-500/10 text-sky-300 font-mono text-[10px] shrink-0">
+                            Pending
                           </span>
                         </div>
                       );

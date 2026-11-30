@@ -32,11 +32,14 @@ export type FixtureFormat =
 export type GroupDistributionMethod = 'random' | 'manual' | 'balanced';
 
 export type MatchStatus =
+  | 'Pending'
   | 'Scheduled'
   | 'Live'
   | 'Completed'
   | 'Postponed'
   | 'Cancelled';
+
+export type MatchResultType = 'home_win' | 'away_win' | 'draw';
 
 export type TieBreakRule =
   | 'points_gd_gf_wins'
@@ -106,6 +109,7 @@ export interface FixtureConfig {
   qualifyPerGroup: number;
   groupDistribution: GroupDistributionMethod;
   reverseSecondLeg: boolean;
+  matchFrequency?: 1 | 2;
   includeThirdPlace: boolean;
   pointRules: PointRules;
   tieBreakRule: TieBreakRule;
@@ -145,6 +149,7 @@ export interface FixtureMatch {
   homeScore: number | null;
   awayScore: number | null;
   winnerTeamId: string | null;
+  resultType?: MatchResultType | null;
   tieResolutionMethod?: TieResolutionMethod;
   tieResolutionNote?: string;
   winnerPathLabel?: string;

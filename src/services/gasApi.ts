@@ -22,6 +22,7 @@ import {
   GamePresetId,
   GroupDistributionMethod,
   KnockoutBracketFormat,
+  MatchResultType,
   MatchStage,
   MatchStatus,
   ParticipantMode,
@@ -506,58 +507,63 @@ function parseMatchesFromRows(
 ): FixtureMatch[] {
   return rows
     .map((row, idx): FixtureMatch | null => {
-      let homeTeamName = asString(
+      const homeTeamName = asString(
         getField(row, 'homeTeamName', 'homeTeam', 'Home Team', 'team1', 'home')
       ).trim();
-      let awayTeamName = asString(
+      const awayTeamName = asString(
         getField(row, 'awayTeamName', 'awayTeam', 'Away Team', 'team2', 'away')
       ).trim();
       if (!homeTeamName && !awayTeamName) return null;
 
+      // Filter out any legacy BYE fixtures — BYE system has been permanently removed
+      const isBye = asBoolean(getField(row, 'isBye'), false);
+      if (
+        isBye ||
+        homeTeamName.toUpperCase() === 'BYE' ||
+        awayTeamName.toUpperCase() === 'BYE'
+      ) {
+        return null;
+      }
+
       const matchNumber = asNumber(getField(row, 'matchNumber', 'no'), idx + 1) ?? idx + 1;
       const roundNumber = asNumber(getField(row, 'roundNumber', 'round'), 1) ?? 1;
-      const statusRaw = asString(getField(row, 'status'), 'Scheduled') as MatchStatus;
+      const statusRaw = asString(getField(row, 'status'), 'Pending') as MatchStatus;
       const validStatuses: MatchStatus[] = [
+        'Pending',
         'Scheduled',
         'Live',
         'Completed',
         'Postponed',
         'Cancelled',
       ];
-      const status = validStatuses.includes(statusRaw) ? statusRaw : 'Scheduled';
+      const status = validStatuses.includes(statusRaw) ? statusRaw : 'Pending';
 
-      const isBye = asBoolean(getField(row, 'isBye'), false);
-      const rawByeResult = asString(getField(row, 'byeResult'), '').toLowerCase();
-      let homeTeamId = asString(getField(row, 'homeTeamId'), '') || null;
-      let homeLogoUrl = asString(getField(row, 'homeLogoUrl'), '') || undefined;
-      let awayTeamId = asString(getField(row, 'awayTeamId'), '') || null;
-      let awayLogoUrl = asString(getField(row, 'awayLogoUrl'), '') || undefined;
-      let winnerTeamId = asString(getField(row, 'winnerTeamId'), '') || null;
+      const homeTeamId = asString(getField(row, 'homeTeamId'), '') || null;
+      const homeLogoUrl = asString(getField(row, 'homeLogoUrl'), '') || undefined;
+      const awayTeamId = asString(getField(row, 'awayTeamId'), '') || null;
+      const awayLogoUrl = asString(getField(row, 'awayLogoUrl'), '') || undefined;
+      const winnerTeamId = asString(getField(row, 'winnerTeamId'), '') || null;
+      const homeScore = asNumber(getField(row, 'homeScore'), null);
+      const awayScore = asNumber(getField(row, 'awayScore'), null);
 
-      // Normalize legacy BYE rows so they always display as "Participant Name vs BYE"
-      if (isBye && homeTeamName.toUpperCase() === 'BYE' && awayTeamName.toUpperCase() !== 'BYE') {
-        homeTeamId = awayTeamId;
-        homeTeamName = awayTeamName;
-        homeLogoUrl = awayLogoUrl;
-        awayTeamId = null;
-        awayTeamName = 'BYE';
-        awayLogoUrl = undefined;
-      }
+      const rawResultType = asString(getField(row, 'resultType'), '').toLowerCase();
+      let resultType: MatchResultType | null =
+        rawResultType === 'home_win' ||
+        rawResultType === 'away_win' ||
+        rawResultType === 'draw'
+          ? (rawResultType as MatchResultType)
+          : null;
 
-      const byeResult = isBye
-        ? rawByeResult === 'win' || rawByeResult === 'loss'
-          ? (rawByeResult as 'win' | 'loss')
-          : status === 'Completed'
-          ? winnerTeamId && homeTeamId && winnerTeamId === homeTeamId
-            ? 'win'
-            : 'loss'
-          : null
-        : undefined;
-
-      if (isBye && byeResult === 'win' && homeTeamId) {
-        winnerTeamId = homeTeamId;
-      } else if (isBye && byeResult === 'loss') {
-        winnerTeamId = null;
+      if (!resultType && status === 'Completed') {
+        if (winnerTeamId && homeTeamId && winnerTeamId === homeTeamId) {
+          resultType = 'home_win';
+        } else if (winnerTeamId && awayTeamId && winnerTeamId === awayTeamId) {
+          resultType = 'away_win';
+        } else if (homeScore !== null && awayScore !== null) {
+          if (homeScore > awayScore) resultType = 'home_win';
+          else if (awayScore > homeScore) resultType = 'away_win';
+          else resultType = 'draw';
+        }
       }
 
       return {
@@ -582,9 +588,10 @@ function parseMatchesFromRows(
         awayLogoUrl,
         homeSourceLabel: asString(getField(row, 'homeSourceLabel'), '') || undefined,
         awaySourceLabel: asString(getField(row, 'awaySourceLabel'), '') || undefined,
-        homeScore: asNumber(getField(row, 'homeScore'), null),
-        awayScore: asNumber(getField(row, 'awayScore'), null),
+        homeScore,
+        awayScore,
         winnerTeamId,
+        resultType,
         tieResolutionMethod:
           (asString(getField(row, 'tieResolutionMethod'), '') as TieResolutionMethod) ||
           undefined,
@@ -592,8 +599,8 @@ function parseMatchesFromRows(
         winnerPathLabel: asString(getField(row, 'winnerPathLabel'), '') || undefined,
         loserPathLabel: asString(getField(row, 'loserPathLabel'), '') || undefined,
         isWalkover: asBoolean(getField(row, 'isWalkover'), false),
-        isBye,
-        byeResult,
+        isBye: false,
+        byeResult: null,
         date: asString(getField(row, 'date'), new Date().toISOString().split('T')[0]),
         time: asString(getField(row, 'time'), '15:00'),
         venue: asString(getField(row, 'venue'), 'Ghopkhali Sports Arena'),
@@ -701,6 +708,12 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
   const participantMode: ParticipantMode =
     participantModeRaw === 'players' ? 'players' : 'teams';
 
+  const hydratedFormat =
+    (settingsMap.get('fixtureFormat') as FixtureFormat) || defaultFixtureCfg.fixtureFormat;
+  const rawMatchFrequency = asNumber(settingsMap.get('matchFrequency'), null);
+  const matchFrequency: 1 | 2 =
+    rawMatchFrequency === 2 || hydratedFormat === 'double_round_robin' ? 2 : 1;
+
   const fixtureConfig: FixtureConfig = {
     ...defaultFixtureCfg,
     tournamentName: settingsMap.get('tournamentName') || defaultFixtureCfg.tournamentName,
@@ -710,12 +723,10 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
     allowDraws: settingsMap.has('allowDraws')
       ? asBoolean(settingsMap.get('allowDraws'), inferredPreset.allowDraws)
       : inferredPreset.allowDraws,
-    excludeByeFromPlayed: settingsMap.has('excludeByeFromPlayed')
-      ? asBoolean(settingsMap.get('excludeByeFromPlayed'), true)
-      : true,
+    excludeByeFromPlayed: true,
     statLabels: { ...inferredPreset.statLabels, ...savedStatLabels },
-    fixtureFormat:
-      (settingsMap.get('fixtureFormat') as FixtureFormat) || defaultFixtureCfg.fixtureFormat,
+    fixtureFormat: hydratedFormat,
+    matchFrequency,
     matchFormat: settingsMap.get('matchFormat') || defaultFixtureCfg.matchFormat,
     matchDuration: settingsMap.get('matchDuration') || defaultFixtureCfg.matchDuration,
     defaultVenue: settingsMap.get('defaultVenue') || defaultFixtureCfg.defaultVenue,
@@ -768,16 +779,29 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
         const as = asNumber(getField(resRow, 'awayScore'), m.awayScore);
         const st = asString(getField(resRow, 'status'), m.status) as MatchStatus;
         const winId = asString(getField(resRow, 'winnerTeamId'), m.winnerTeamId || '');
-        const resBye = asString(getField(resRow, 'byeResult'), m.byeResult || '').toLowerCase();
+        const winnerName = asString(getField(resRow, 'winnerName'), '').trim().toLowerCase();
+        const resTypeRaw = asString(getField(resRow, 'resultType'), '').trim().toLowerCase();
+
         m.homeScore = hs;
         m.awayScore = as;
         m.status = st;
         m.winnerTeamId = winId || null;
-        if (m.isBye) {
-          if (resBye === 'win' || resBye === 'loss') {
-            m.byeResult = resBye;
-          } else if (st === 'Completed') {
-            m.byeResult = winId && m.homeTeamId && winId === m.homeTeamId ? 'win' : 'loss';
+
+        if (
+          resTypeRaw === 'home_win' ||
+          resTypeRaw === 'away_win' ||
+          resTypeRaw === 'draw'
+        ) {
+          m.resultType = resTypeRaw as MatchResultType;
+        } else if (st === 'Completed') {
+          if (winnerName === 'draw') {
+            m.resultType = 'draw';
+          } else if (winId && m.homeTeamId && winId === m.homeTeamId) {
+            m.resultType = 'home_win';
+          } else if (winId && m.awayTeamId && winId === m.awayTeamId) {
+            m.resultType = 'away_win';
+          } else if (hs !== null && as !== null) {
+            m.resultType = hs > as ? 'home_win' : as > hs ? 'away_win' : 'draw';
           }
         }
       }
@@ -947,42 +971,45 @@ export function serializeTeamsRows(
 }
 
 export function serializeMatchRows(matches: FixtureMatch[]): SheetRow[] {
-  return matches.map((m) => ({
-    id: m.id,
-    matchNumber: m.matchNumber,
-    roundNumber: m.roundNumber,
-    roundLabel: m.roundLabel,
-    matchCode: m.matchCode,
-    stage: m.stage,
-    groupId: m.groupId || '',
-    groupName: m.groupName || '',
-    tieBreakGroupId: m.tieBreakGroupId || '',
-    tieBreakRound: m.tieBreakRound !== undefined ? m.tieBreakRound : '',
-    homeTeamId: m.homeTeamId || '',
-    homeTeamName: m.homeTeamName,
-    homeSourceLabel: m.homeSourceLabel || '',
-    awayTeamId: m.awayTeamId || '',
-    awayTeamName: m.awayTeamName,
-    awaySourceLabel: m.awaySourceLabel || '',
-    homeScore: m.homeScore !== null ? m.homeScore : '',
-    awayScore: m.awayScore !== null ? m.awayScore : '',
-    winnerTeamId: m.winnerTeamId || '',
-    tieResolutionMethod: m.tieResolutionMethod || '',
-    tieResolutionNote: m.tieResolutionNote || '',
-    winnerPathLabel: m.winnerPathLabel || '',
-    loserPathLabel: m.loserPathLabel || '',
-    isWalkover: Boolean(m.isWalkover),
-    isBye: Boolean(m.isBye),
-    byeResult: m.byeResult || '',
-    date: m.date,
-    time: m.time,
-    venue: m.venue,
-    status: m.status,
-    nextWinnerMatchId: m.nextWinnerMatchId || '',
-    nextWinnerSlot: m.nextWinnerSlot || '',
-    nextLoserMatchId: m.nextLoserMatchId || '',
-    nextLoserSlot: m.nextLoserSlot || '',
-  }));
+  return matches
+    .filter((m) => !m.isBye)
+    .map((m) => ({
+      id: m.id,
+      matchNumber: m.matchNumber,
+      roundNumber: m.roundNumber,
+      roundLabel: m.roundLabel,
+      matchCode: m.matchCode,
+      stage: m.stage,
+      groupId: m.groupId || '',
+      groupName: m.groupName || '',
+      tieBreakGroupId: m.tieBreakGroupId || '',
+      tieBreakRound: m.tieBreakRound !== undefined ? m.tieBreakRound : '',
+      homeTeamId: m.homeTeamId || '',
+      homeTeamName: m.homeTeamName,
+      homeSourceLabel: m.homeSourceLabel || '',
+      awayTeamId: m.awayTeamId || '',
+      awayTeamName: m.awayTeamName,
+      awaySourceLabel: m.awaySourceLabel || '',
+      homeScore: m.homeScore !== null ? m.homeScore : '',
+      awayScore: m.awayScore !== null ? m.awayScore : '',
+      winnerTeamId: m.winnerTeamId || '',
+      resultType: m.resultType || '',
+      tieResolutionMethod: m.tieResolutionMethod || '',
+      tieResolutionNote: m.tieResolutionNote || '',
+      winnerPathLabel: m.winnerPathLabel || '',
+      loserPathLabel: m.loserPathLabel || '',
+      isWalkover: Boolean(m.isWalkover),
+      isBye: false,
+      byeResult: '',
+      date: m.date,
+      time: m.time,
+      venue: m.venue,
+      status: m.status,
+      nextWinnerMatchId: m.nextWinnerMatchId || '',
+      nextWinnerSlot: m.nextWinnerSlot || '',
+      nextLoserMatchId: m.nextLoserMatchId || '',
+      nextLoserSlot: m.nextLoserSlot || '',
+    }));
 }
 
 export function serializeMatchResultsRows(matches: FixtureMatch[]): SheetRow[] {
@@ -990,29 +1017,27 @@ export function serializeMatchResultsRows(matches: FixtureMatch[]): SheetRow[] {
   return matches
     .filter(
       (m) =>
-        (m.isBye && (m.status === 'Completed' || Boolean(m.byeResult))) ||
-        (!m.isBye &&
-          (m.status === 'Completed' ||
-            m.status === 'Live' ||
-            m.homeScore !== null ||
-            m.awayScore !== null))
+        !m.isBye &&
+        (m.status === 'Completed' ||
+          m.status === 'Live' ||
+          m.homeScore !== null ||
+          m.awayScore !== null ||
+          Boolean(m.resultType))
     )
     .map((m) => {
-      const winnerName = m.isBye
-        ? m.byeResult === 'win'
+      const winnerName =
+        m.resultType === 'draw'
+          ? 'Draw'
+          : m.resultType === 'home_win' || (m.winnerTeamId && m.winnerTeamId === m.homeTeamId)
           ? m.homeTeamName
-          : m.byeResult === 'loss'
-          ? 'BYE (Loss)'
-          : m.winnerTeamId === m.homeTeamId
-          ? m.homeTeamName
-          : 'BYE (Loss)'
-        : m.winnerTeamId === m.homeTeamId
-        ? m.homeTeamName
-        : m.winnerTeamId === m.awayTeamId
-        ? m.awayTeamName
-        : m.status === 'Completed' && m.homeScore === m.awayScore
-        ? 'Draw'
-        : '';
+          : m.resultType === 'away_win' || (m.winnerTeamId && m.winnerTeamId === m.awayTeamId)
+          ? m.awayTeamName
+          : m.status === 'Completed' &&
+            m.homeScore !== null &&
+            m.awayScore !== null &&
+            m.homeScore === m.awayScore
+          ? 'Draw'
+          : '';
       return {
         id: m.id,
         matchNumber: m.matchNumber,
@@ -1028,7 +1053,8 @@ export function serializeMatchResultsRows(matches: FixtureMatch[]): SheetRow[] {
         awayScore: m.awayScore !== null ? m.awayScore : '',
         winnerTeamId: m.winnerTeamId || '',
         winnerName,
-        byeResult: m.byeResult || '',
+        resultType: m.resultType || '',
+        byeResult: '',
         status: m.status,
         date: m.date,
         time: m.time,
@@ -1101,9 +1127,14 @@ export function serializeSettingsRows(
     ['gamePresetId', workspace.config.gamePresetId || 'football'],
     ['participantMode', workspace.config.participantMode || 'teams'],
     ['allowDraws', workspace.config.allowDraws ?? true],
-    ['excludeByeFromPlayed', workspace.config.excludeByeFromPlayed ?? true],
+    ['excludeByeFromPlayed', true],
     ['statLabelsJson', JSON.stringify(workspace.config.statLabels || {})],
     ['fixtureFormat', workspace.config.fixtureFormat],
+    [
+      'matchFrequency',
+      workspace.config.matchFrequency ||
+        (workspace.config.fixtureFormat === 'double_round_robin' ? 2 : 1),
+    ],
     ['matchFormat', workspace.config.matchFormat],
     ['matchDuration', workspace.config.matchDuration],
     ['defaultVenue', workspace.config.defaultVenue],

@@ -233,7 +233,7 @@ export function KnockoutStageView({
     const as = hasA ? parseScore(d.away) : null;
 
     let nextStatus = d.status;
-    if (hs !== null && as !== null && nextStatus === 'Scheduled') {
+    if (hs !== null && as !== null && (nextStatus === 'Pending' || nextStatus === 'Scheduled')) {
       nextStatus = 'Completed';
     }
 
@@ -287,11 +287,21 @@ export function KnockoutStageView({
       }
     }
 
+    const resultType =
+      nextStatus === 'Completed'
+        ? winnerId === m.homeTeamId
+          ? 'home_win'
+          : winnerId === m.awayTeamId
+          ? 'away_win'
+          : null
+        : null;
+
     onUpdateKnockoutMatch(m.id, {
       homeScore: hs,
       awayScore: as,
       status: nextStatus,
       winnerTeamId: winnerId,
+      resultType,
       isWalkover,
       tieResolutionMethod: d.tieResolutionMethod,
       tieResolutionNote: resolutionNote || undefined,
@@ -309,8 +319,9 @@ export function KnockoutStageView({
     onUpdateKnockoutMatch(m.id, {
       homeScore: null,
       awayScore: null,
-      status: 'Scheduled',
+      status: 'Pending',
       winnerTeamId: null,
+      resultType: null,
       isWalkover: false,
       tieResolutionNote: undefined,
     });
@@ -765,6 +776,7 @@ export function KnockoutStageView({
                 onChange={(e) => setDraft(m, { status: e.target.value as MatchStatus })}
                 className="rounded-lg border border-white/10 bg-black/45 px-2 py-1 text-[11px] text-slate-200"
               >
+                <option value="Pending">Pending</option>
                 <option value="Scheduled">Scheduled</option>
                 <option value="Live">Live</option>
                 <option value="Completed">Completed</option>

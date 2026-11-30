@@ -16,10 +16,10 @@ import {
 } from '../types/tournamentSystem';
 import { shuffleArray } from './lotteryEngine';
 
-const BYE_ID = '__BYE__';
+const ROUND_REST_SENTINEL = '__ROUND_REST__';
 
 /**
- * Resolves the effective WIN/LOST outcome of a BYE fixture.
+ * Resolves legacy BYE fixture outcome if present.
  */
 export function resolveByeOutcome(match: FixtureMatch): ByeResult | null {
   if (!match.isBye) return null;
@@ -32,9 +32,6 @@ export function resolveByeOutcome(match: FixtureMatch): ByeResult | null {
   return 'loss';
 }
 
-/**
- * Normalizes a BYE fixture so it always displays as "Participant Name vs BYE".
- */
 export function getByeParticipantInfo(match: FixtureMatch): {
   participantId: string | null;
   participantName: string;
@@ -116,10 +113,12 @@ export function addMinutesToDateTime(
 }
 
 /**
- * Genuine Circle-Method Round Robin algorithm.
- * For 4 teams [T1, T2, T3, T4], Round 1 yields (T1 vs T4, T2 vs T3),
- * Round 2 yields (T1 vs T3, T4 vs T2), Round 3 yields (T1 vs T2, T3 vs T4).
- * Odd team counts automatically get a BYE slot.
+ * Complete Circle-Method Round-Robin Schedule Generator.
+ * - Zero BYE fixtures: odd team counts use an internal rest sentinel that is skipped cleanly.
+ * - Supports configurable frequency: Single Round-Robin (1x) and Double Round-Robin (2x).
+ * - Cycle 2 reverses Home/Away (or reverses fixture order when reverseSecondLeg === false).
+ * - Enforces strict duplicate prevention up to the configured match frequency.
+ * - Every generated fixture initializes with status: 'Pending' and null scores/winner/resultType.
  */
 export function generateRoundRobinMatches(
   rawTeams: TournamentTeam[],
@@ -139,7 +138,8 @@ export function generateRoundRobinMatches(
   const teams = sanitizeParticipants(rawTeams);
   if (teams.length < 2) return [];
 
-  const doubleRound = options?.doubleRound ?? false;
+  const doubleRound = options?.doubleRound ?? (config.matchFrequency === 2);
+  const maxFrequency = doubleRound ? 2 : 1;
   const stage = options?.stage ?? 'league';
   const groupId = options?.groupId;
   const groupName = options?.groupName;
@@ -151,18 +151,18 @@ export function generateRoundRobinMatches(
 
   const working: TournamentTeam[] = [...teams];
   if (working.length % 2 === 1) {
-    working.push({ id: BYE_ID, name: 'BYE', seed: working.length + 1 });
+    working.push({ id: ROUND_REST_SENTINEL, name: 'REST', seed: working.length + 1 });
   }
 
   const n = working.length;
-  const totalRoundsFirstLeg = n - 1;
+  const totalRoundsFirstCycle = n - 1;
   const half = n / 2;
 
   const rotation = [...working];
-  const leg1Matches: FixtureMatch[] = [];
-  const seenLeg1Pairs = new Set<string>();
+  const cycle1Matches: FixtureMatch[] = [];
+  const pairFrequency = new Map<string, number>();
 
-  for (let roundIdx = 0; roundIdx < totalRoundsFirstLeg; roundIdx++) {
+  for (let roundIdx = 0; roundIdx < totalRoundsFirstCycle; roundIdx++) {
     const roundNumber = roundIdx + 1;
     const roundLabel =
       stage === 'tiebreak'
@@ -175,59 +175,51 @@ export function generateRoundRobinMatches(
       const tA = rotation[i];
       const tB = rotation[n - 1 - i];
 
-      // Strict guard: never pair a participant against itself or duplicate a pairing in Leg 1
+      // Never pair a team against itself or emit any BYE fixture
       if (tA.id === tB.id) continue;
-      const isByeMatch = tA.id === BYE_ID || tB.id === BYE_ID;
-      if (tA.id === BYE_ID && tB.id === BYE_ID) continue;
+      if (tA.id === ROUND_REST_SENTINEL || tB.id === ROUND_REST_SENTINEL) continue;
 
-      if (!isByeMatch) {
-        const pairKey = [tA.id, tB.id].sort().join('::');
-        if (seenLeg1Pairs.has(pairKey)) continue;
-        seenLeg1Pairs.add(pairKey);
-      }
+      const pairKey = [tA.id, tB.id].sort().join('::');
+      const currentCount = pairFrequency.get(pairKey) || 0;
+      if (currentCount >= 1) continue;
+      pairFrequency.set(pairKey, currentCount + 1);
 
       const scheduled = addMinutesToDateTime(
         config.startDate,
         config.startTime,
         slotCounter * Math.max(15, config.intervalMinutes || 60)
       );
+      slotCounter++;
 
-      if (!isByeMatch) {
-        slotCounter++;
-      }
-
-      const realTeamIfBye = tA.id === BYE_ID ? tB : tB.id === BYE_ID ? tA : null;
-
-      leg1Matches.push({
-        id: `m_${Date.now().toString(36)}_${matchCounter}_${Math.random().toString(36).slice(2, 6)}`,
-        matchNumber: matchCounter,
+      const currentNo = matchCounter++;
+      cycle1Matches.push({
+        id: `m_${Date.now().toString(36)}_${currentNo}_${Math.random().toString(36).slice(2, 6)}`,
+        matchNumber: currentNo,
         roundNumber,
         roundLabel,
-        matchCode: `${codePrefix}${String(matchCounter).padStart(2, '0')}`,
+        matchCode: `${codePrefix}${String(currentNo).padStart(2, '0')}`,
         stage,
         groupId,
         groupName,
         tieBreakGroupId,
         tieBreakRound,
-        // Always display BYE fixtures as "Participant Name vs BYE"
-        homeTeamId: isByeMatch && realTeamIfBye ? realTeamIfBye.id : tA.id === BYE_ID ? null : tA.id,
-        homeTeamName: isByeMatch && realTeamIfBye ? realTeamIfBye.name : tA.name,
-        homeLogoUrl: isByeMatch && realTeamIfBye ? realTeamIfBye.logoUrl : tA.logoUrl,
-        awayTeamId: isByeMatch ? null : tB.id === BYE_ID ? null : tB.id,
-        awayTeamName: isByeMatch ? 'BYE' : tB.name,
-        awayLogoUrl: isByeMatch ? undefined : tB.logoUrl,
+        homeTeamId: tA.id,
+        homeTeamName: tA.name,
+        homeLogoUrl: tA.logoUrl,
+        awayTeamId: tB.id,
+        awayTeamName: tB.name,
+        awayLogoUrl: tB.logoUrl,
         homeScore: null,
         awayScore: null,
         winnerTeamId: null,
-        isBye: isByeMatch,
+        resultType: null,
+        isBye: false,
         byeResult: null,
         date: scheduled.date,
         time: scheduled.time,
         venue: config.defaultVenue || 'Main Ground',
-        status: 'Scheduled',
+        status: 'Pending',
       });
-
-      matchCounter++;
     }
 
     // Rotate indices 1..n-1 clockwise: last element moves to index 1
@@ -236,55 +228,66 @@ export function generateRoundRobinMatches(
   }
 
   if (!doubleRound) {
-    return leg1Matches;
+    return cycle1Matches;
   }
 
-  const leg2Matches: FixtureMatch[] = leg1Matches.map((m) => {
-    const roundNumber = m.roundNumber + totalRoundsFirstLeg;
+  // Double Round-Robin Cycle 2: reverse Home/Away by default (or reverse order if swap is off)
+  const swapHomeAway = config.reverseSecondLeg !== false;
+  const cycle2Source = swapHomeAway ? cycle1Matches : [...cycle1Matches].reverse();
+  const cycle2Matches: FixtureMatch[] = [];
+
+  cycle2Source.forEach((m, idx) => {
+    if (!m.homeTeamId || !m.awayTeamId) return;
+    const pairKey = [m.homeTeamId, m.awayTeamId].sort().join('::');
+    const currentCount = pairFrequency.get(pairKey) || 0;
+    if (currentCount >= maxFrequency) return;
+    pairFrequency.set(pairKey, currentCount + 1);
+
+    const baseRound = swapHomeAway
+      ? m.roundNumber
+      : Math.floor(idx / Math.max(1, Math.floor(teams.length / 2))) + 1;
+    const roundNumber = baseRound + totalRoundsFirstCycle;
     const roundLabel =
       stage === 'tiebreak'
         ? `Tie-Break Round ${(tieBreakRound || 1) + 1}`
         : groupName
         ? `${groupName} · Round ${roundNumber}`
         : `Round ${roundNumber}`;
-    const swap = config.reverseSecondLeg && !m.isBye;
+
     const scheduled = addMinutesToDateTime(
       config.startDate,
       config.startTime,
       slotCounter * Math.max(15, config.intervalMinutes || 60)
     );
-    if (!m.isBye) {
-      slotCounter++;
-    }
+    slotCounter++;
 
-    const homeId = swap ? m.awayTeamId : m.homeTeamId;
-    const homeName = swap ? m.awayTeamName : m.homeTeamName;
-    const awayId = swap ? m.homeTeamId : m.awayTeamId;
-    const awayName = swap ? m.homeTeamName : m.awayTeamName;
     const currentMatchNo = matchCounter++;
-
-    return {
+    cycle2Matches.push({
       ...m,
       id: `m_${Date.now().toString(36)}_${currentMatchNo}_${Math.random().toString(36).slice(2, 6)}`,
       matchNumber: currentMatchNo,
       roundNumber,
       roundLabel,
       matchCode: `${codePrefix}${String(currentMatchNo).padStart(2, '0')}`,
-      homeTeamId: homeId,
-      homeTeamName: homeName,
-      awayTeamId: awayId,
-      awayTeamName: awayName,
+      homeTeamId: swapHomeAway ? m.awayTeamId : m.homeTeamId,
+      homeTeamName: swapHomeAway ? m.awayTeamName : m.homeTeamName,
+      homeLogoUrl: swapHomeAway ? m.awayLogoUrl : m.homeLogoUrl,
+      awayTeamId: swapHomeAway ? m.homeTeamId : m.awayTeamId,
+      awayTeamName: swapHomeAway ? m.homeTeamName : m.awayTeamName,
+      awayLogoUrl: swapHomeAway ? m.homeLogoUrl : m.awayLogoUrl,
       homeScore: null,
       awayScore: null,
       winnerTeamId: null,
+      resultType: null,
+      isBye: false,
       byeResult: null,
-      status: 'Scheduled',
+      status: 'Pending',
       date: scheduled.date,
       time: scheduled.time,
-    };
+    });
   });
 
-  return [...leg1Matches, ...leg2Matches];
+  return [...cycle1Matches, ...cycle2Matches];
 }
 
 export function distributeTeamsIntoGroups(
@@ -391,6 +394,37 @@ export function generateGroupStageMatches(
 }
 
 /**
+ * Helper: resolves match outcome for points calculation (supports numeric scores & scoreless WIN/LOST/DRAW).
+ */
+function resolveMatchOutcome(
+  m: FixtureMatch
+): 'home_win' | 'away_win' | 'draw' | null {
+  if (m.status !== 'Completed' || m.isBye || !m.homeTeamId || !m.awayTeamId) {
+    return null;
+  }
+  const hasNumericScores = m.homeScore !== null && m.awayScore !== null;
+  if (hasNumericScores) {
+    const hs = m.homeScore!;
+    const as = m.awayScore!;
+    if (hs > as) return 'home_win';
+    if (as > hs) return 'away_win';
+    if (m.winnerTeamId === m.homeTeamId) return 'home_win';
+    if (m.winnerTeamId === m.awayTeamId) return 'away_win';
+    return 'draw';
+  }
+  if (m.resultType === 'home_win' || m.winnerTeamId === m.homeTeamId) {
+    return 'home_win';
+  }
+  if (m.resultType === 'away_win' || m.winnerTeamId === m.awayTeamId) {
+    return 'away_win';
+  }
+  if (m.resultType === 'draw' || !m.winnerTeamId) {
+    return 'draw';
+  }
+  return null;
+}
+
+/**
  * Computes direct Head-to-Head points between two specific teams across completed matches.
  */
 function computeHeadToHeadScore(
@@ -410,17 +444,20 @@ function computeHeadToHeadScore(
     const isAvB = m.homeTeamId === teamAId && m.awayTeamId === teamBId;
     const isBvA = m.homeTeamId === teamBId && m.awayTeamId === teamAId;
     if (!isAvB && !isBvA) return;
-    if (m.homeScore === null || m.awayScore === null) return;
+    const outcome = resolveMatchOutcome(m);
+    if (!outcome) return;
 
-    const scoreA = isAvB ? m.homeScore : m.awayScore;
-    const scoreB = isAvB ? m.awayScore : m.homeScore;
-    diffA += scoreA - scoreB;
-    diffB += scoreB - scoreA;
+    if (m.homeScore !== null && m.awayScore !== null) {
+      const scoreA = isAvB ? m.homeScore : m.awayScore;
+      const scoreB = isAvB ? m.awayScore : m.homeScore;
+      diffA += scoreA - scoreB;
+      diffB += scoreB - scoreA;
+    }
 
-    if (scoreA > scoreB || (scoreA === scoreB && m.winnerTeamId === teamAId)) {
+    if ((isAvB && outcome === 'home_win') || (isBvA && outcome === 'away_win')) {
       ptsA += winPts;
       ptsB += lossPts;
-    } else if (scoreB > scoreA || (scoreA === scoreB && m.winnerTeamId === teamBId)) {
+    } else if ((isAvB && outcome === 'away_win') || (isBvA && outcome === 'home_win')) {
       ptsB += winPts;
       ptsA += lossPts;
     } else {
@@ -485,24 +522,11 @@ export function computePointsTable(
 
   const relevantMatches = combinedSource.filter(
     (m) =>
-      m.status === 'Completed' &&
-      !m.isBye &&
-      m.homeTeamId &&
-      m.awayTeamId &&
-      ((m.homeScore !== null && m.awayScore !== null) || Boolean(m.winnerTeamId)) &&
-      (!options?.groupId || m.groupId === options.groupId)
-  );
-
-  const completedByeMatches = combinedSource.filter(
-    (m) =>
-      m.status === 'Completed' &&
-      Boolean(m.isBye) &&
-      Boolean(m.homeTeamId || m.awayTeamId) &&
+      resolveMatchOutcome(m) !== null &&
       (!options?.groupId || m.groupId === options.groupId)
   );
 
   const { win, draw, loss } = config.pointRules;
-  const excludeByeFromPlayed = config.excludeByeFromPlayed !== false;
 
   relevantMatches.forEach((m) => {
     const home = statsMap.get(m.homeTeamId!);
@@ -522,12 +546,13 @@ export function computePointsTable(
       away.ga = Number((away.ga + hs).toFixed(2));
     }
 
-    if (hs > as || (hs === as && m.winnerTeamId === home.teamId)) {
+    const outcome = resolveMatchOutcome(m);
+    if (outcome === 'home_win') {
       home.wins += 1;
       home.points = Number((home.points + win).toFixed(2));
       away.losses += 1;
       away.points = Number((away.points + loss).toFixed(2));
-    } else if (as > hs || (hs === as && m.winnerTeamId === away.teamId)) {
+    } else if (outcome === 'away_win') {
       away.wins += 1;
       away.points = Number((away.points + win).toFixed(2));
       home.losses += 1;
@@ -537,34 +562,6 @@ export function computePointsTable(
       away.draws += 1;
       home.points = Number((home.points + draw).toFixed(2));
       away.points = Number((away.points + draw).toFixed(2));
-    }
-  });
-
-  // Apply completed BYE fixture outcomes (WIN / LOST) without forcing fake real-match stats when excluded
-  completedByeMatches.forEach((m) => {
-    const outcome = resolveByeOutcome(m);
-    if (!outcome) return;
-    const { participantId } = getByeParticipantInfo(m);
-    if (!participantId) return;
-    const team = statsMap.get(participantId);
-    if (!team) return;
-
-    if (outcome === 'win') {
-      team.byeWins = (team.byeWins || 0) + 1;
-      team.byePoints = Number(((team.byePoints || 0) + win).toFixed(2));
-      team.points = Number((team.points + win).toFixed(2));
-      if (!excludeByeFromPlayed) {
-        team.played += 1;
-        team.wins += 1;
-      }
-    } else {
-      team.byeLosses = (team.byeLosses || 0) + 1;
-      team.byePoints = Number(((team.byePoints || 0) + loss).toFixed(2));
-      team.points = Number((team.points + loss).toFixed(2));
-      if (!excludeByeFromPlayed) {
-        team.played += 1;
-        team.losses += 1;
-      }
     }
   });
 
@@ -707,41 +704,23 @@ export function analyzeTop4Qualification(
 ): Top4QualificationAnalysis {
   const realLeagueMatches = leagueMatches.filter((m) => !m.isBye);
   const completedRealLeague = realLeagueMatches.filter((m) => m.status === 'Completed');
-  const byeLeagueMatches = leagueMatches.filter((m) => Boolean(m.isBye));
-  const completedByeLeague = byeLeagueMatches.filter((m) => m.status === 'Completed');
 
-  const excludeByeFromPlayed = config.excludeByeFromPlayed !== false;
-  const statDenominator = excludeByeFromPlayed ? realLeagueMatches : leagueMatches;
-  const statCompleted = excludeByeFromPlayed ? completedRealLeague : leagueMatches.filter((m) => m.status === 'Completed');
-
-  // All regular league fixtures (real matches + BYE fixtures awaiting WIN/LOST selection) must settle
   const allLeagueCompleted =
-    leagueMatches.length > 0 &&
-    leagueMatches.every((m) => m.status === 'Completed' || m.status === 'Cancelled');
+    realLeagueMatches.length > 0 &&
+    realLeagueMatches.every((m) => m.status === 'Completed' || m.status === 'Cancelled');
 
   const leagueReadyForQualification =
     allLeagueCompleted || Boolean(options?.leagueCompletedConfirmed);
 
-  const leagueOnlyStandings = computePointsTable(teams, leagueMatches, config, {});
+  const leagueOnlyStandings = computePointsTable(teams, realLeagueMatches, config, {});
   const baseStandings = options?.countTieBreakInLeague
-    ? computePointsTable(teams, leagueMatches, config, { tieBreakMatches })
+    ? computePointsTable(teams, realLeagueMatches, config, { tieBreakMatches })
     : leagueOnlyStandings;
 
-  // Mathematical Top-4 reachability per participant based on remaining regular league & unresolved BYE fixtures
+  // Mathematical Top-4 reachability per participant based on remaining regular league fixtures
   const remainingRealByTeam = new Map<string, number>();
-  const remainingByeByTeam = new Map<string, number>();
-  leagueMatches.forEach((m) => {
+  realLeagueMatches.forEach((m) => {
     if (m.status === 'Completed' || m.status === 'Cancelled') return;
-    if (m.isBye) {
-      const { participantId } = getByeParticipantInfo(m);
-      if (participantId) {
-        remainingByeByTeam.set(
-          participantId,
-          (remainingByeByTeam.get(participantId) || 0) + 1
-        );
-      }
-      return;
-    }
     if (m.homeTeamId) {
       remainingRealByTeam.set(
         m.homeTeamId,
@@ -766,18 +745,14 @@ export function analyzeTop4Qualification(
     config.pointRules.draw,
     config.pointRules.loss
   );
-  const maxByeGain = Math.max(config.pointRules.win, config.pointRules.loss);
-  const minByeGain = Math.min(config.pointRules.win, config.pointRules.loss);
 
   const mathMeta = baseStandings.map((row) => {
-    const remReal = remainingRealByTeam.get(row.teamId) || 0;
-    const remBye = remainingByeByTeam.get(row.teamId) || 0;
-    const remainingMatches = remReal + remBye;
+    const remainingMatches = remainingRealByTeam.get(row.teamId) || 0;
     const maxPossiblePoints = Number(
-      (row.points + remReal * maxWinGain + remBye * maxByeGain).toFixed(2)
+      (row.points + remainingMatches * maxWinGain).toFixed(2)
     );
     const minGuaranteedPoints = Number(
-      (row.points + remReal * minPointGain + remBye * minByeGain).toFixed(2)
+      (row.points + remainingMatches * minPointGain).toFixed(2)
     );
     return {
       teamId: row.teamId,
@@ -1036,10 +1011,10 @@ export function analyzeTop4Qualification(
 
   return {
     allLeagueCompleted,
-    playableLeagueCount: statDenominator.length,
-    completedLeagueCount: statCompleted.length,
-    byeTotalCount: byeLeagueMatches.length,
-    byeCompletedCount: completedByeLeague.length,
+    playableLeagueCount: realLeagueMatches.length,
+    completedLeagueCount: completedRealLeague.length,
+    byeTotalCount: 0,
+    byeCompletedCount: 0,
     standings: annotatedStandings,
     tieGroups,
     blockingTieGroups,
@@ -1105,16 +1080,71 @@ export function generateSingleEliminationBracket(
     seedToTeam.set(idx + 1, team);
   });
 
-  const allMatches: FixtureMatch[] = [];
-  const roundsMatches: FixtureMatch[][] = [];
-  let matchCounter = 1;
-  let slotOffset = 0;
+  const roundsMatches: FixtureMatch[][] = Array.from({ length: totalRounds }, () => []);
+  const round2PreSeeds: Array<{ home?: TournamentTeam; away?: TournamentTeam }> = Array.from(
+    { length: bracketSize / 4 },
+    () => ({})
+  );
 
-  // Create rounds from Round 1 up to Final
-  for (let r = 1; r <= totalRounds; r++) {
+  // Round 1: only create actual playable fixtures (never emit BYE fixtures).
+  // Any solo top-seed without a Round-1 opponent advances directly into its Round 2 slot.
+  const r1Slots = bracketSize / 2;
+  const r1Meta = getKnockoutRoundMeta(r1Slots);
+  for (let i = 0; i < r1Slots; i++) {
+    const s1 = seedOrder[i * 2];
+    const s2 = seedOrder[i * 2 + 1];
+    const t1 = seedToTeam.get(s1);
+    const t2 = seedToTeam.get(s2);
+
+    if (t1 && t2) {
+      roundsMatches[0].push({
+        id: `ko_1_${i + 1}`,
+        matchNumber: i + 1,
+        roundNumber: 1,
+        roundLabel: r1Meta.label,
+        matchCode: r1Slots === 1 ? 'FINAL' : `${r1Meta.prefix}${roundsMatches[0].length + 1}`,
+        stage: 'knockout',
+        homeTeamId: t1.id,
+        homeTeamName: t1.name,
+        homeLogoUrl: t1.logoUrl,
+        awayTeamId: t2.id,
+        awayTeamName: t2.name,
+        awayLogoUrl: t2.logoUrl,
+        homeScore: null,
+        awayScore: null,
+        winnerTeamId: null,
+        resultType: null,
+        isBye: false,
+        date: config.startDate,
+        time: config.startTime,
+        venue: config.defaultVenue || 'Main Ground',
+        status: 'Pending',
+        nextWinnerMatchId: totalRounds > 1 ? `ko_2_${Math.floor(i / 2) + 1}` : undefined,
+        nextWinnerSlot: totalRounds > 1 ? (i % 2 === 0 ? 'home' : 'away') : undefined,
+      });
+    } else if (totalRounds >= 2 && (t1 || t2)) {
+      const advancing = t1 || t2!;
+      const targetIdx = Math.floor(i / 2);
+      if (i % 2 === 0) {
+        round2PreSeeds[targetIdx].home = advancing;
+      } else {
+        round2PreSeeds[targetIdx].away = advancing;
+      }
+    }
+  }
+
+  // Build Rounds 2..Final
+  const r1ByTarget = new Map<string, FixtureMatch[]>();
+  roundsMatches[0].forEach((m) => {
+    if (!m.nextWinnerMatchId) return;
+    const arr = r1ByTarget.get(m.nextWinnerMatchId) || [];
+    arr.push(m);
+    r1ByTarget.set(m.nextWinnerMatchId, arr);
+  });
+
+  for (let r = 2; r <= totalRounds; r++) {
     const count = bracketSize / Math.pow(2, r);
     const { label, prefix } = getKnockoutRoundMeta(count);
-    const roundList: FixtureMatch[] = [];
 
     for (let i = 0; i < count; i++) {
       const code = count === 1 ? 'FINAL' : `${prefix}${i + 1}`;
@@ -1122,29 +1152,35 @@ export function generateSingleEliminationBracket(
 
       let homeTeamId: string | null = null;
       let homeTeamName = 'TBD';
+      let homeLogoUrl: string | undefined;
       let awayTeamId: string | null = null;
       let awayTeamName = 'TBD';
+      let awayLogoUrl: string | undefined;
       let homeSourceLabel: string | undefined;
       let awaySourceLabel: string | undefined;
-      let isBye = false;
-      let winnerTeamId: string | null = null;
-      let status: FixtureMatch['status'] = 'Scheduled';
 
-      if (r === 1) {
-        const s1 = seedOrder[i * 2];
-        const s2 = seedOrder[i * 2 + 1];
-        const t1 = seedToTeam.get(s1);
-        const t2 = seedToTeam.get(s2);
+      if (r === 2) {
+        const pre = round2PreSeeds[i];
+        const feeders = r1ByTarget.get(matchId) || [];
+        const homeFeeder = feeders.find((f) => f.nextWinnerSlot === 'home');
+        const awayFeeder = feeders.find((f) => f.nextWinnerSlot === 'away');
 
-        homeTeamId = t1 ? t1.id : null;
-        homeTeamName = t1 ? t1.name : 'BYE';
-        awayTeamId = t2 ? t2.id : null;
-        awayTeamName = t2 ? t2.name : 'BYE';
+        if (pre?.home) {
+          homeTeamId = pre.home.id;
+          homeTeamName = pre.home.name;
+          homeLogoUrl = pre.home.logoUrl;
+        } else if (homeFeeder) {
+          homeSourceLabel = `Winner ${homeFeeder.matchCode}`;
+          homeTeamName = homeSourceLabel;
+        }
 
-        if (!t1 || !t2) {
-          isBye = true;
-          status = 'Completed';
-          winnerTeamId = t1?.id ?? t2?.id ?? null;
+        if (pre?.away) {
+          awayTeamId = pre.away.id;
+          awayTeamName = pre.away.name;
+          awayLogoUrl = pre.away.logoUrl;
+        } else if (awayFeeder) {
+          awaySourceLabel = `Winner ${awayFeeder.matchCode}`;
+          awayTeamName = awaySourceLabel;
         }
       } else {
         const prevA = roundsMatches[r - 2][i * 2];
@@ -1155,69 +1191,60 @@ export function generateSingleEliminationBracket(
         awayTeamName = awaySourceLabel;
       }
 
-      const scheduled = addMinutesToDateTime(
-        config.startDate,
-        config.startTime,
-        slotOffset * Math.max(15, config.intervalMinutes || 60)
-      );
-      if (!isBye) slotOffset++;
-
       const matchObj: FixtureMatch = {
         id: matchId,
-        matchNumber: matchCounter++,
-        roundNumber: r,
+        matchNumber: 0,
+        roundNumber: roundsMatches[0].length > 0 ? r : r - 1,
         roundLabel: label,
         matchCode: code,
         stage: 'knockout',
         homeTeamId,
         homeTeamName,
+        homeLogoUrl,
         awayTeamId,
         awayTeamName,
+        awayLogoUrl,
         homeSourceLabel,
         awaySourceLabel,
         homeScore: null,
         awayScore: null,
-        winnerTeamId,
-        isBye,
-        date: scheduled.date,
-        time: scheduled.time,
+        winnerTeamId: null,
+        resultType: null,
+        isBye: false,
+        date: config.startDate,
+        time: config.startTime,
         venue: config.defaultVenue || 'Main Ground',
-        status,
+        status: 'Pending',
       };
 
-      roundList.push(matchObj);
-      allMatches.push(matchObj);
+      roundsMatches[r - 1].push(matchObj);
     }
-
-    roundsMatches.push(roundList);
   }
 
-  // Link nextWinnerMatchId across rounds
-  for (let r = 0; r < roundsMatches.length - 1; r++) {
+  // Link nextWinnerMatchId for Rounds 2..Final-1
+  for (let r = 1; r < roundsMatches.length - 1; r++) {
     const currentRound = roundsMatches[r];
     const nextRound = roundsMatches[r + 1];
     currentRound.forEach((m, idx) => {
       const target = nextRound[Math.floor(idx / 2)];
-      m.nextWinnerMatchId = target.id;
-      m.nextWinnerSlot = idx % 2 === 0 ? 'home' : 'away';
+      if (target) {
+        m.nextWinnerMatchId = target.id;
+        m.nextWinnerSlot = idx % 2 === 0 ? 'home' : 'away';
+      }
     });
   }
+
+  const allMatches = roundsMatches.flat();
 
   // Optional Third Place Match when >= 4 teams (Semi-Finals exist)
   if (config.includeThirdPlace && totalRounds >= 2) {
     const sfRound = roundsMatches[totalRounds - 2];
     const finalMatch = roundsMatches[totalRounds - 1][0];
-    if (sfRound.length === 2) {
-      const scheduled = addMinutesToDateTime(
-        config.startDate,
-        config.startTime,
-        Math.max(0, slotOffset - 1) * Math.max(15, config.intervalMinutes || 60)
-      );
-
+    if (sfRound && sfRound.length === 2 && finalMatch) {
       const thirdPlaceMatch: FixtureMatch = {
         id: 'ko_third_place',
-        matchNumber: finalMatch.matchNumber,
-        roundNumber: totalRounds,
+        matchNumber: 0,
+        roundNumber: finalMatch.roundNumber,
         roundLabel: 'Third Place Match',
         matchCode: '3RD',
         stage: 'third_place',
@@ -1230,33 +1257,43 @@ export function generateSingleEliminationBracket(
         homeScore: null,
         awayScore: null,
         winnerTeamId: null,
-        date: scheduled.date,
-        time: scheduled.time,
+        resultType: null,
+        isBye: false,
+        date: config.startDate,
+        time: config.startTime,
         venue: config.defaultVenue || 'Main Ground',
-        status: 'Scheduled',
+        status: 'Pending',
       };
 
-      // Put Final after 3rd Place Match chronologically
-      finalMatch.matchNumber = matchCounter;
-      finalMatch.matchCode = 'FINAL';
       sfRound[0].nextLoserMatchId = thirdPlaceMatch.id;
       sfRound[0].nextLoserSlot = 'home';
       sfRound[1].nextLoserMatchId = thirdPlaceMatch.id;
       sfRound[1].nextLoserSlot = 'away';
 
-      // Insert 3rd place match right before Final
       const finalIdx = allMatches.findIndex((m) => m.id === finalMatch.id);
       allMatches.splice(finalIdx, 0, thirdPlaceMatch);
     }
   }
 
-  return recalculateKnockoutProgression(allMatches);
+  // Assign sequential match numbers and scheduled timestamps
+  const interval = Math.max(15, config.intervalMinutes || 60);
+  const numbered = allMatches.map((m, idx) => {
+    const scheduled = addMinutesToDateTime(config.startDate, config.startTime, idx * interval);
+    return {
+      ...m,
+      matchNumber: idx + 1,
+      date: scheduled.date,
+      time: scheduled.time,
+    };
+  });
+
+  return recalculateKnockoutProgression(numbered);
 }
 
 /**
- * Generates a true Double Elimination bracket:
- * - Winners Bracket (WB R1 -> ... -> WB Final)
- * - Losers Bracket (alternating drop-in & consolidation rounds -> LB Final)
+ * Generates a Double Elimination bracket without any BYE fixtures:
+ * - Winners Bracket (solo Round-1 seeds advance cleanly directly into WB Round 2)
+ * - Losers Bracket built dynamically from actual WB matches (zero BYEs)
  * - Grand Final (WB Champion vs LB Champion)
  */
 export function generateDoubleEliminationBracket(
@@ -1273,50 +1310,109 @@ export function generateDoubleEliminationBracket(
   const seedToTeam = new Map<number, TournamentTeam>();
   teams.forEach((team, idx) => seedToTeam.set(idx + 1, team));
 
-  const allMatches: FixtureMatch[] = [];
-  const wbRounds: FixtureMatch[][] = [];
+  const wbRounds: FixtureMatch[][] = Array.from({ length: wbRoundCount }, () => []);
+  const wb2PreSeeds: Array<{ home?: TournamentTeam; away?: TournamentTeam }> = Array.from(
+    { length: bracketSize / 4 },
+    () => ({})
+  );
+
   let matchCounter = 1;
   let slotOffset = 0;
-
-  const nextSchedule = (isBye = false) => {
+  const nextSchedule = () => {
     const s = addMinutesToDateTime(
       config.startDate,
       config.startTime,
       slotOffset * Math.max(15, config.intervalMinutes || 60)
     );
-    if (!isBye) slotOffset++;
+    slotOffset++;
     return s;
   };
 
-  // 1. Winners Bracket
-  for (let r = 1; r <= wbRoundCount; r++) {
+  // 1. Winners Bracket Round 1 (real matches only; solo top seeds go directly into WB Round 2)
+  const wb1Slots = bracketSize / 2;
+  for (let i = 0; i < wb1Slots; i++) {
+    const t1 = seedToTeam.get(seedOrder[i * 2]);
+    const t2 = seedToTeam.get(seedOrder[i * 2 + 1]);
+    if (t1 && t2) {
+      const sched = nextSchedule();
+      wbRounds[0].push({
+        id: `wb_1_${i + 1}`,
+        matchNumber: matchCounter++,
+        roundNumber: 1,
+        roundLabel: 'Winners Round 1',
+        matchCode: `WB1-${wbRounds[0].length + 1}`,
+        stage: 'winners_bracket',
+        homeTeamId: t1.id,
+        homeTeamName: t1.name,
+        homeLogoUrl: t1.logoUrl,
+        awayTeamId: t2.id,
+        awayTeamName: t2.name,
+        awayLogoUrl: t2.logoUrl,
+        homeScore: null,
+        awayScore: null,
+        winnerTeamId: null,
+        resultType: null,
+        isBye: false,
+        date: sched.date,
+        time: sched.time,
+        venue: config.defaultVenue || 'Main Ground',
+        status: 'Pending',
+        nextWinnerMatchId: `wb_2_${Math.floor(i / 2) + 1}`,
+        nextWinnerSlot: i % 2 === 0 ? 'home' : 'away',
+      });
+    } else if (t1 || t2) {
+      const advancing = t1 || t2!;
+      const targetIdx = Math.floor(i / 2);
+      if (i % 2 === 0) wb2PreSeeds[targetIdx].home = advancing;
+      else wb2PreSeeds[targetIdx].away = advancing;
+    }
+  }
+
+  const wb1ByTarget = new Map<string, FixtureMatch[]>();
+  wbRounds[0].forEach((m) => {
+    if (!m.nextWinnerMatchId) return;
+    const arr = wb1ByTarget.get(m.nextWinnerMatchId) || [];
+    arr.push(m);
+    wb1ByTarget.set(m.nextWinnerMatchId, arr);
+  });
+
+  // Winners Bracket Rounds 2..wbRoundCount
+  for (let r = 2; r <= wbRoundCount; r++) {
     const count = bracketSize / Math.pow(2, r);
     const label = r === wbRoundCount ? 'Winners Final' : `Winners Round ${r}`;
-    const roundList: FixtureMatch[] = [];
 
     for (let i = 0; i < count; i++) {
       const code = r === wbRoundCount ? 'WBF' : `WB${r}-${i + 1}`;
+      const matchId = `wb_${r}_${i + 1}`;
       let homeTeamId: string | null = null;
       let homeTeamName = 'TBD';
+      let homeLogoUrl: string | undefined;
       let awayTeamId: string | null = null;
       let awayTeamName = 'TBD';
+      let awayLogoUrl: string | undefined;
       let homeSourceLabel: string | undefined;
       let awaySourceLabel: string | undefined;
-      let isBye = false;
-      let winnerTeamId: string | null = null;
-      let status: FixtureMatch['status'] = 'Scheduled';
 
-      if (r === 1) {
-        const t1 = seedToTeam.get(seedOrder[i * 2]);
-        const t2 = seedToTeam.get(seedOrder[i * 2 + 1]);
-        homeTeamId = t1?.id ?? null;
-        homeTeamName = t1?.name ?? 'BYE';
-        awayTeamId = t2?.id ?? null;
-        awayTeamName = t2?.name ?? 'BYE';
-        if (!t1 || !t2) {
-          isBye = true;
-          status = 'Completed';
-          winnerTeamId = t1?.id ?? t2?.id ?? null;
+      if (r === 2) {
+        const pre = wb2PreSeeds[i];
+        const feeders = wb1ByTarget.get(matchId) || [];
+        const homeFeeder = feeders.find((f) => f.nextWinnerSlot === 'home');
+        const awayFeeder = feeders.find((f) => f.nextWinnerSlot === 'away');
+        if (pre?.home) {
+          homeTeamId = pre.home.id;
+          homeTeamName = pre.home.name;
+          homeLogoUrl = pre.home.logoUrl;
+        } else if (homeFeeder) {
+          homeSourceLabel = `Winner ${homeFeeder.matchCode}`;
+          homeTeamName = homeSourceLabel;
+        }
+        if (pre?.away) {
+          awayTeamId = pre.away.id;
+          awayTeamName = pre.away.name;
+          awayLogoUrl = pre.away.logoUrl;
+        } else if (awayFeeder) {
+          awaySourceLabel = `Winner ${awayFeeder.matchCode}`;
+          awayTeamName = awaySourceLabel;
         }
       } else {
         const pA = wbRounds[r - 2][i * 2];
@@ -1327,9 +1423,9 @@ export function generateDoubleEliminationBracket(
         awayTeamName = awaySourceLabel;
       }
 
-      const sched = nextSchedule(isBye);
-      const matchObj: FixtureMatch = {
-        id: `wb_${r}_${i + 1}`,
+      const sched = nextSchedule();
+      wbRounds[r - 1].push({
+        id: matchId,
         matchNumber: matchCounter++,
         roundNumber: r,
         roundLabel: label,
@@ -1337,382 +1433,190 @@ export function generateDoubleEliminationBracket(
         stage: 'winners_bracket',
         homeTeamId,
         homeTeamName,
+        homeLogoUrl,
         awayTeamId,
         awayTeamName,
+        awayLogoUrl,
         homeSourceLabel,
         awaySourceLabel,
         homeScore: null,
         awayScore: null,
-        winnerTeamId,
-        isBye,
+        winnerTeamId: null,
+        resultType: null,
+        isBye: false,
         date: sched.date,
         time: sched.time,
         venue: config.defaultVenue || 'Main Ground',
-        status,
-      };
-      roundList.push(matchObj);
-      allMatches.push(matchObj);
+        status: 'Pending',
+      });
     }
-    wbRounds.push(roundList);
   }
 
-  for (let r = 0; r < wbRounds.length - 1; r++) {
+  for (let r = 1; r < wbRounds.length - 1; r++) {
     wbRounds[r].forEach((m, idx) => {
       const target = wbRounds[r + 1][Math.floor(idx / 2)];
-      m.nextWinnerMatchId = target.id;
-      m.nextWinnerSlot = idx % 2 === 0 ? 'home' : 'away';
+      if (target) {
+        m.nextWinnerMatchId = target.id;
+        m.nextWinnerSlot = idx % 2 === 0 ? 'home' : 'away';
+      }
     });
   }
 
-  // 2. Losers Bracket: 2 * (wbRoundCount - 1) rounds
-  const lbRounds: FixtureMatch[][] = [];
-  const totalLbRounds = 2 * (wbRoundCount - 1);
+  const allMatches: FixtureMatch[] = [...wbRounds.flat()];
 
-  for (let lr = 1; lr <= totalLbRounds; lr++) {
-    const isDropInRound = lr % 2 === 1;
-    const label = lr === totalLbRounds ? 'Losers Final' : `Losers Round ${lr}`;
-    const roundList: FixtureMatch[] = [];
+  // 2. Dynamic Losers Bracket (never generates BYE fixtures even for non-power-of-2 team counts)
+  type LbFeeder = { match: FixtureMatch; kind: 'winner' | 'loser' };
+  const lbMatches: FixtureMatch[] = [];
+  let lbRoundNo = 1;
 
-    if (lr === 1) {
-      // Pairs losers of WB Round 1
-      const wb1 = wbRounds[0];
-      const count = wb1.length / 2;
-      for (let i = 0; i < count; i++) {
-        const srcA = wb1[i * 2];
-        const srcB = wb1[i * 2 + 1];
-        const sched = nextSchedule(false);
-        const matchObj: FixtureMatch = {
-          id: `lb_${lr}_${i + 1}`,
-          matchNumber: matchCounter++,
-          roundNumber: lr,
-          roundLabel: label,
-          matchCode: `LB${lr}-${i + 1}`,
-          stage: 'losers_bracket',
-          homeTeamId: null,
-          homeTeamName: `Loser ${srcA.matchCode}`,
-          awayTeamId: null,
-          awayTeamName: `Loser ${srcB.matchCode}`,
-          homeSourceLabel: `Loser ${srcA.matchCode}`,
-          awaySourceLabel: `Loser ${srcB.matchCode}`,
-          homeScore: null,
-          awayScore: null,
-          winnerTeamId: null,
-          date: sched.date,
-          time: sched.time,
-          venue: config.defaultVenue || 'Main Ground',
-          status: 'Scheduled',
-        };
-        srcA.nextLoserMatchId = matchObj.id;
-        srcA.nextLoserSlot = 'home';
-        srcB.nextLoserMatchId = matchObj.id;
-        srcB.nextLoserSlot = 'away';
-        roundList.push(matchObj);
-        allMatches.push(matchObj);
-      }
-    } else if (isDropInRound) {
-      // Takes Winners of previous LB round vs Losers of WB round (Math.ceil(lr / 2) + 1)
-      const prevLb = lbRounds[lr - 2];
-      const wbDropIdx = Math.floor(lr / 2); // wbRounds index (1..wbRoundCount-2)
-      const wbDropRound = wbRounds[wbDropIdx];
-      const count = prevLb.length / 2;
-
-      for (let i = 0; i < count; i++) {
-        const lbWinnerA = prevLb[i * 2];
-        const lbWinnerB = prevLb[i * 2 + 1];
-        //Wait: prevLb.length === wbDropRound.length! Each match takes 1 LB survivor + 1 WB loser!
-        // Let's handle count = prevLb.length
-        void lbWinnerA;
-        void lbWinnerB;
-      }
-
-      for (let i = 0; i < prevLb.length; i++) {
-        const lbPrevMatch = prevLb[i];
-        const wbDropMatch = wbDropRound[wbDropRound.length - 1 - i] || wbDropRound[i];
-        const code = lr === totalLbRounds ? 'LBF' : `LB${lr}-${i + 1}`;
-        const sched = nextSchedule(false);
-        const matchObj: FixtureMatch = {
-          id: `lb_${lr}_${i + 1}`,
-          matchNumber: matchCounter++,
-          roundNumber: lr,
-          roundLabel: label,
-          matchCode: code,
-          stage: 'losers_bracket',
-          homeTeamId: null,
-          homeTeamName: `Winner ${lbPrevMatch.matchCode}`,
-          awayTeamId: null,
-          awayTeamName: `Loser ${wbDropMatch.matchCode}`,
-          homeSourceLabel: `Winner ${lbPrevMatch.matchCode}`,
-          awaySourceLabel: `Loser ${wbDropMatch.matchCode}`,
-          homeScore: null,
-          awayScore: null,
-          winnerTeamId: null,
-          date: sched.date,
-          time: sched.time,
-          venue: config.defaultVenue || 'Main Ground',
-          status: 'Scheduled',
-        };
-        lbPrevMatch.nextWinnerMatchId = matchObj.id;
-        lbPrevMatch.nextWinnerSlot = 'home';
-        wbDropMatch.nextLoserMatchId = matchObj.id;
-        wbDropMatch.nextLoserSlot = 'away';
-        roundList.push(matchObj);
-        allMatches.push(matchObj);
-      }
-    } else {
-      // Even LB round: consolidation of previous LB round winners (halves count) or WB Final drop-in at last LB round
-      const prevLb = lbRounds[lr - 2];
-      if (lr === totalLbRounds && prevLb.length === 1) {
-        // LB Final: Winner of prevLb vs Loser of Winners Final
-        const wbFinal = wbRounds[wbRounds.length - 1][0];
-        const lbPrevMatch = prevLb[0];
-        const sched = nextSchedule(false);
-        const matchObj: FixtureMatch = {
-          id: `lb_${lr}_1`,
-          matchNumber: matchCounter++,
-          roundNumber: lr,
-          roundLabel: 'Losers Final',
-          matchCode: 'LBF',
-          stage: 'losers_bracket',
-          homeTeamId: null,
-          homeTeamName: `Winner ${lbPrevMatch.matchCode}`,
-          awayTeamId: null,
-          awayTeamName: `Loser ${wbFinal.matchCode}`,
-          homeSourceLabel: `Winner ${lbPrevMatch.matchCode}`,
-          awaySourceLabel: `Loser ${wbFinal.matchCode}`,
-          homeScore: null,
-          awayScore: null,
-          winnerTeamId: null,
-          date: sched.date,
-          time: sched.time,
-          venue: config.defaultVenue || 'Main Ground',
-          status: 'Scheduled',
-        };
-        lbPrevMatch.nextWinnerMatchId = matchObj.id;
-        lbPrevMatch.nextWinnerSlot = 'home';
-        wbFinal.nextLoserMatchId = matchObj.id;
-        wbFinal.nextLoserSlot = 'away';
-        roundList.push(matchObj);
-        allMatches.push(matchObj);
-      } else {
-        const count = prevLb.length / 2;
-        for (let i = 0; i < count; i++) {
-          const srcA = prevLb[i * 2];
-          const srcB = prevLb[i * 2 + 1];
-          const sched = nextSchedule(false);
-          const matchObj: FixtureMatch = {
-            id: `lb_${lr}_${i + 1}`,
-            matchNumber: matchCounter++,
-            roundNumber: lr,
-            roundLabel: label,
-            matchCode: `LB${lr}-${i + 1}`,
-            stage: 'losers_bracket',
-            homeTeamId: null,
-            homeTeamName: `Winner ${srcA.matchCode}`,
-            awayTeamId: null,
-            awayTeamName: `Winner ${srcB.matchCode}`,
-            homeSourceLabel: `Winner ${srcA.matchCode}`,
-            awaySourceLabel: `Winner ${srcB.matchCode}`,
-            homeScore: null,
-            awayScore: null,
-            winnerTeamId: null,
-            date: sched.date,
-            time: sched.time,
-            venue: config.defaultVenue || 'Main Ground',
-            status: 'Scheduled',
-          };
-          srcA.nextWinnerMatchId = matchObj.id;
-          srcA.nextWinnerSlot = 'home';
-          srcB.nextWinnerMatchId = matchObj.id;
-          srcB.nextWinnerSlot = 'away';
-          roundList.push(matchObj);
-          allMatches.push(matchObj);
-        }
-      }
+  const linkFeeder = (
+    feeder: LbFeeder,
+    targetMatch: FixtureMatch,
+    slot: 'home' | 'away'
+  ): string => {
+    if (feeder.kind === 'loser') {
+      feeder.match.nextLoserMatchId = targetMatch.id;
+      feeder.match.nextLoserSlot = slot;
+      return `Loser ${feeder.match.matchCode}`;
     }
+    feeder.match.nextWinnerMatchId = targetMatch.id;
+    feeder.match.nextWinnerSlot = slot;
+    return `Winner ${feeder.match.matchCode}`;
+  };
 
-    lbRounds.push(roundList);
+  const buildLbMatch = (
+    roundNum: number,
+    indexInRound: number,
+    roundLabel: string,
+    code: string,
+    feederA: LbFeeder,
+    feederB: LbFeeder
+  ): FixtureMatch => {
+    const sched = nextSchedule();
+    const matchObj: FixtureMatch = {
+      id: `lb_${roundNum}_${indexInRound}`,
+      matchNumber: matchCounter++,
+      roundNumber: roundNum,
+      roundLabel,
+      matchCode: code,
+      stage: 'losers_bracket',
+      homeTeamId: null,
+      homeTeamName: 'TBD',
+      awayTeamId: null,
+      awayTeamName: 'TBD',
+      homeScore: null,
+      awayScore: null,
+      winnerTeamId: null,
+      resultType: null,
+      isBye: false,
+      date: sched.date,
+      time: sched.time,
+      venue: config.defaultVenue || 'Main Ground',
+      status: 'Pending',
+    };
+    const homeLbl = linkFeeder(feederA, matchObj, 'home');
+    const awayLbl = linkFeeder(feederB, matchObj, 'away');
+    matchObj.homeSourceLabel = homeLbl;
+    matchObj.homeTeamName = homeLbl;
+    matchObj.awaySourceLabel = awayLbl;
+    matchObj.awayTeamName = awayLbl;
+    lbMatches.push(matchObj);
+    allMatches.push(matchObj);
+    return matchObj;
+  };
+
+  let lbPool: LbFeeder[] = wbRounds[0].map((m) => ({ match: m, kind: 'loser' }));
+  if (lbPool.length >= 2) {
+    const nextPool: LbFeeder[] = [];
+    const pairCount = Math.floor(lbPool.length / 2);
+    for (let i = 0; i < pairCount; i++) {
+      const m = buildLbMatch(
+        lbRoundNo,
+        i + 1,
+        `Losers Round ${lbRoundNo}`,
+        `LB${lbRoundNo}-${i + 1}`,
+        lbPool[i * 2],
+        lbPool[i * 2 + 1]
+      );
+      nextPool.push({ match: m, kind: 'winner' });
+    }
+    if (lbPool.length % 2 === 1) {
+      nextPool.push(lbPool[lbPool.length - 1]);
+    }
+    lbPool = nextPool;
+    lbRoundNo++;
   }
 
-  // Wait: When lr === totalLbRounds is even AND wbFinal drops into LBF, let's check for bracketSize = 4 (wbRoundCount = 2):
-  // totalLbRounds = 2 * (2 - 1) = 2.
-  // lr = 1 (odd): LB1-1 pairs Loser WB1-1 vs Loser WB1-2 -> 1 match.
-  // lr = 2 (even): prevLb has 1 match (LB1-1), lr === totalLbRounds, so LBF = Winner LB1-1 vs Loser WBF!
-  // What about bracketSize = 8 (wbRoundCount = 3)?
-  // totalLbRounds = 2 * (3 - 1) = 4.
-  // lr = 1 (odd): WB1 has 4 matches -> LB1 has 2 matches (LB1-1, LB1-2).
-  // lr = 2 (even, NOT totalLbRounds): WB2 (index 1) drops in! Wait: in standard 8-team DE:
-  // LB2 should be drop-in from WB2 (2 matches)! Then LB3 is consolidation (1 match), then LB4 (LBF) takes Loser WBF!
-  // Let's verify our loop for wbRoundCount = 3:
-  // If lr = 2 was consolidation, prevLb (2) -> 1 match, then lr = 3 (isDropInRound) would have prevLb.length (1) vs wbDropRound.length (2) — mismatch!
-  // GREAT CATCH! Let's fix the LB pairing pattern cleanly:
-  // In standard Double Elimination:
-  // - LB Round 1: Losers of WB1 paired together (count = WB1.length / 2)
-  // - LB Round 2: Winners of LB1 vs Losers of WB2 (1-to-1 drop-in, count = WB2.length)
-  // - LB Round 3: Consolidation of LB2 winners (count = LB2.length / 2)
-  // - LB Round 4: Winners of LB3 vs Losers of WB3 (1-to-1 drop-in, count = WB3.length)
-  // ...
-  // So EVEN LB rounds (2, 4, 6...) are ALWAYS drop-in rounds from WB round `(lr / 2) + 1`,
-  // and ODD LB rounds after Round 1 (3, 5, 7...) are ALWAYS consolidation rounds!
-  // Let's double check!
-  // For bracketSize = 4 (wbRoundCount = 2):
-  //   WB1 (2), WB2/WBF (1). totalLbRounds = 2.
-  //   LB1 (odd): Losers WB1 (1 match).
-  //   LB2 (even): Winners LB1 (1) vs Losers WB2/WBF (1) -> 1 match (LBF)!
-  // For bracketSize = 8 (wbRoundCount = 3):
-  //   WB1 (4), WB2 (2), WB3/WBF (1). totalLbRounds = 4.
-  //   LB1 (odd): Losers WB1 -> 2 matches.
-  //   LB2 (even): Winners LB1 (2) vs Losers WB2 (2) -> 2 matches.
-  //   LB3 (odd): Consolidation LB2 -> 1 match.
-  //   LB4 (even): Winners LB3 (1) vs Losers WB3/WBF (1) -> 1 match (LBF)!
-  // For bracketSize = 16 (wbRoundCount = 4):
-  //   WB1 (8), WB2 (4), WB3 (2), WB4/WBF (1). totalLbRounds = 6.
-  //   LB1: 4 matches (Losers WB1)
-  //   LB2: 4 matches (Winners LB1 vs Losers WB2)
-  //   LB3: 2 matches (Consolidation LB2)
-  //   LB4: 2 matches (Winners LB3 vs Losers WB3)
-  //   LB5: 1 match (Consolidation LB4)
-  //   LB6: 1 match (Winners LB5 vs Losers WB4/WBF -> LBF)!
-  // THAT WORKS PERFECTLY FOR ALL POWERS OF 2 (4, 8, 16, 32, 64)!
+  for (let wbIdx = 1; wbIdx < wbRounds.length; wbIdx++) {
+    const wbDrops: LbFeeder[] = wbRounds[wbIdx].map((m) => ({ match: m, kind: 'loser' }));
 
-  // Rebuild LB with exact Even=Drop-In, Odd=Consolidation logic cleanly:
-  // Remove previous LB entries from allMatches and rebuild cleanly
-  allMatches.splice(
-    allMatches.findIndex((m) => m.stage === 'losers_bracket'),
-    allMatches.length
-  );
-  // Reset matchCounter & WB loser links cleanly
-  wbRounds.forEach((rnd) =>
-    rnd.forEach((m) => {
-      m.nextLoserMatchId = undefined;
-      m.nextLoserSlot = undefined;
-    })
-  );
-  matchCounter = allMatches.length + 1;
-
-  const cleanLbRounds: FixtureMatch[][] = [];
-
-  for (let lr = 1; lr <= totalLbRounds; lr++) {
-    const isFinalLb = lr === totalLbRounds;
-    const label = isFinalLb ? 'Losers Final' : `Losers Round ${lr}`;
-    const roundList: FixtureMatch[] = [];
-
-    if (lr === 1) {
-      const wb1 = wbRounds[0];
-      const count = wb1.length / 2;
-      for (let i = 0; i < count; i++) {
-        const srcA = wb1[i * 2];
-        const srcB = wb1[i * 2 + 1];
-        const sched = nextSchedule(false);
-        const matchObj: FixtureMatch = {
-          id: `lb_${lr}_${i + 1}`,
-          matchNumber: matchCounter++,
-          roundNumber: lr,
-          roundLabel: label,
-          matchCode: `LB${lr}-${i + 1}`,
-          stage: 'losers_bracket',
-          homeTeamId: null,
-          homeTeamName: `Loser ${srcA.matchCode}`,
-          awayTeamId: null,
-          awayTeamName: `Loser ${srcB.matchCode}`,
-          homeSourceLabel: `Loser ${srcA.matchCode}`,
-          awaySourceLabel: `Loser ${srcB.matchCode}`,
-          homeScore: null,
-          awayScore: null,
-          winnerTeamId: null,
-          date: sched.date,
-          time: sched.time,
-          venue: config.defaultVenue || 'Main Ground',
-          status: 'Scheduled',
-        };
-        srcA.nextLoserMatchId = matchObj.id;
-        srcA.nextLoserSlot = 'home';
-        srcB.nextLoserMatchId = matchObj.id;
-        srcB.nextLoserSlot = 'away';
-        roundList.push(matchObj);
-        allMatches.push(matchObj);
+    while (lbPool.length > wbDrops.length && lbPool.length >= 2) {
+      const nextPool: LbFeeder[] = [];
+      const pairCount = Math.floor(lbPool.length / 2);
+      for (let i = 0; i < pairCount; i++) {
+        const m = buildLbMatch(
+          lbRoundNo,
+          i + 1,
+          `Losers Round ${lbRoundNo}`,
+          `LB${lbRoundNo}-${i + 1}`,
+          lbPool[i * 2],
+          lbPool[i * 2 + 1]
+        );
+        nextPool.push({ match: m, kind: 'winner' });
       }
-    } else if (lr % 2 === 0) {
-      // EVEN LB round: Drop-in from WB round (lr / 2) + 1 (0-based index: lr / 2)
-      const prevLb = cleanLbRounds[lr - 2];
-      const wbDropRound = wbRounds[lr / 2];
-      for (let i = 0; i < prevLb.length; i++) {
-        const lbPrev = prevLb[i];
-        const wbDrop = wbDropRound[wbDropRound.length - 1 - i] || wbDropRound[i];
-        const code = isFinalLb ? 'LBF' : `LB${lr}-${i + 1}`;
-        const sched = nextSchedule(false);
-        const matchObj: FixtureMatch = {
-          id: `lb_${lr}_${i + 1}`,
-          matchNumber: matchCounter++,
-          roundNumber: lr,
-          roundLabel: label,
-          matchCode: code,
-          stage: 'losers_bracket',
-          homeTeamId: null,
-          homeTeamName: `Winner ${lbPrev.matchCode}`,
-          awayTeamId: null,
-          awayTeamName: `Loser ${wbDrop.matchCode}`,
-          homeSourceLabel: `Winner ${lbPrev.matchCode}`,
-          awaySourceLabel: `Loser ${wbDrop.matchCode}`,
-          homeScore: null,
-          awayScore: null,
-          winnerTeamId: null,
-          date: sched.date,
-          time: sched.time,
-          venue: config.defaultVenue || 'Main Ground',
-          status: 'Scheduled',
-        };
-        lbPrev.nextWinnerMatchId = matchObj.id;
-        lbPrev.nextWinnerSlot = 'home';
-        wbDrop.nextLoserMatchId = matchObj.id;
-        wbDrop.nextLoserSlot = 'away';
-        roundList.push(matchObj);
-        allMatches.push(matchObj);
+      if (lbPool.length % 2 === 1) {
+        nextPool.push(lbPool[lbPool.length - 1]);
       }
-    } else {
-      // ODD LB round > 1: Consolidation of previous LB round winners
-      const prevLb = cleanLbRounds[lr - 2];
-      const count = prevLb.length / 2;
-      for (let i = 0; i < count; i++) {
-        const srcA = prevLb[i * 2];
-        const srcB = prevLb[i * 2 + 1];
-        const sched = nextSchedule(false);
-        const matchObj: FixtureMatch = {
-          id: `lb_${lr}_${i + 1}`,
-          matchNumber: matchCounter++,
-          roundNumber: lr,
-          roundLabel: label,
-          matchCode: `LB${lr}-${i + 1}`,
-          stage: 'losers_bracket',
-          homeTeamId: null,
-          homeTeamName: `Winner ${srcA.matchCode}`,
-          awayTeamId: null,
-          awayTeamName: `Winner ${srcB.matchCode}`,
-          homeSourceLabel: `Winner ${srcA.matchCode}`,
-          awaySourceLabel: `Winner ${srcB.matchCode}`,
-          homeScore: null,
-          awayScore: null,
-          winnerTeamId: null,
-          date: sched.date,
-          time: sched.time,
-          venue: config.defaultVenue || 'Main Ground',
-          status: 'Scheduled',
-        };
-        srcA.nextWinnerMatchId = matchObj.id;
-        srcA.nextWinnerSlot = 'home';
-        srcB.nextWinnerMatchId = matchObj.id;
-        srcB.nextWinnerSlot = 'away';
-        roundList.push(matchObj);
-        allMatches.push(matchObj);
-      }
+      lbPool = nextPool;
+      lbRoundNo++;
     }
 
-    cleanLbRounds.push(roundList);
+    const pairLen = Math.min(lbPool.length, wbDrops.length);
+    const nextPool: LbFeeder[] = [];
+    const isFinalDropIn = wbIdx === wbRounds.length - 1 && pairLen === 1 && lbPool.length === 1 && wbDrops.length === 1;
+    for (let i = 0; i < pairLen; i++) {
+      const m = buildLbMatch(
+        lbRoundNo,
+        i + 1,
+        isFinalDropIn ? 'Losers Final' : `Losers Round ${lbRoundNo}`,
+        isFinalDropIn ? 'LBF' : `LB${lbRoundNo}-${i + 1}`,
+        lbPool[i],
+        wbDrops[wbDrops.length - 1 - i]
+      );
+      nextPool.push({ match: m, kind: 'winner' });
+    }
+    for (let i = pairLen; i < lbPool.length; i++) nextPool.push(lbPool[i]);
+    for (let i = 0; i < wbDrops.length - pairLen; i++) nextPool.push(wbDrops[i]);
+    lbPool = nextPool;
+    if (pairLen > 0) lbRoundNo++;
+  }
+
+  while (lbPool.length > 1) {
+    const isFinalConsol = lbPool.length === 2;
+    const nextPool: LbFeeder[] = [];
+    const pairCount = Math.floor(lbPool.length / 2);
+    for (let i = 0; i < pairCount; i++) {
+      const m = buildLbMatch(
+        lbRoundNo,
+        i + 1,
+        isFinalConsol ? 'Losers Final' : `Losers Round ${lbRoundNo}`,
+        isFinalConsol ? 'LBF' : `LB${lbRoundNo}-${i + 1}`,
+        lbPool[i * 2],
+        lbPool[i * 2 + 1]
+      );
+      nextPool.push({ match: m, kind: 'winner' });
+    }
+    if (lbPool.length % 2 === 1) {
+      nextPool.push(lbPool[lbPool.length - 1]);
+    }
+    lbPool = nextPool;
+    lbRoundNo++;
   }
 
   // 3. Grand Final (WB Final Winner vs LB Final Winner)
   const wbFinalMatch = wbRounds[wbRounds.length - 1][0];
-  const lbFinalMatch = cleanLbRounds[cleanLbRounds.length - 1][0];
-  const gfSched = nextSchedule(false);
+  const lbFinalMatch = lbPool[0]?.match || lbMatches[lbMatches.length - 1];
+  const gfSched = nextSchedule();
   const grandFinal: FixtureMatch = {
     id: 'de_grand_final',
     matchNumber: matchCounter++,
@@ -1723,22 +1627,31 @@ export function generateDoubleEliminationBracket(
     homeTeamId: null,
     homeTeamName: `Winner ${wbFinalMatch.matchCode}`,
     awayTeamId: null,
-    awayTeamName: `Winner ${lbFinalMatch.matchCode}`,
+    awayTeamName: lbFinalMatch ? `Winner ${lbFinalMatch.matchCode}` : 'TBD',
     homeSourceLabel: `Winner ${wbFinalMatch.matchCode}`,
-    awaySourceLabel: `Winner ${lbFinalMatch.matchCode}`,
+    awaySourceLabel: lbFinalMatch ? `Winner ${lbFinalMatch.matchCode}` : 'LB Champion',
     homeScore: null,
     awayScore: null,
     winnerTeamId: null,
+    resultType: null,
+    isBye: false,
     date: gfSched.date,
     time: gfSched.time,
     venue: config.defaultVenue || 'Main Ground',
-    status: 'Scheduled',
+    status: 'Pending',
   };
 
   wbFinalMatch.nextWinnerMatchId = grandFinal.id;
   wbFinalMatch.nextWinnerSlot = 'home';
-  lbFinalMatch.nextWinnerMatchId = grandFinal.id;
-  lbFinalMatch.nextWinnerSlot = 'away';
+  if (lbFinalMatch) {
+    if (lbPool[0]?.kind === 'loser') {
+      lbFinalMatch.nextLoserMatchId = grandFinal.id;
+      lbFinalMatch.nextLoserSlot = 'away';
+    } else {
+      lbFinalMatch.nextWinnerMatchId = grandFinal.id;
+      lbFinalMatch.nextWinnerSlot = 'away';
+    }
+  }
   allMatches.push(grandFinal);
 
   return recalculateKnockoutProgression(allMatches);
@@ -1746,17 +1659,6 @@ export function generateDoubleEliminationBracket(
 
 /**
  * ECC Top 4 Playoff Bracket Generator (IPL / Pro Sports Page Playoff System)
- * Match 1 — Qualifier 1: 1st Position vs 2nd Position
- *   - Winner -> Grand Final (home)
- *   - Loser  -> Qualifier 2 (home)
- * Match 2 — Eliminator: 3rd Position vs 4th Position
- *   - Winner -> Qualifier 2 (away)
- *   - Loser  -> Eliminated
- * Match 3 — Qualifier 2: Qualifier 1 Loser vs Eliminator Winner
- *   - Winner -> Grand Final (away)
- *   - Loser  -> Eliminated
- * Match 4 — Grand Final: Qualifier 1 Winner vs Qualifier 2 Winner
- *   - Winner -> Tournament Champion
  */
 export function generateTop4PlayoffBracket(
   top4Teams: TournamentTeam[],
@@ -1789,12 +1691,13 @@ export function generateTop4PlayoffBracket(
     homeScore: null,
     awayScore: null,
     winnerTeamId: null,
+    resultType: null,
     winnerPathLabel: 'Winner → Grand Final',
     loserPathLabel: 'Loser → Qualifier 2',
     date: s1.date,
     time: s1.time,
     venue,
-    status: 'Scheduled',
+    status: 'Pending',
     nextWinnerMatchId: 'ecc_gf',
     nextWinnerSlot: 'home',
     nextLoserMatchId: 'ecc_q2',
@@ -1817,12 +1720,13 @@ export function generateTop4PlayoffBracket(
     homeScore: null,
     awayScore: null,
     winnerTeamId: null,
+    resultType: null,
     winnerPathLabel: 'Winner → Qualifier 2',
     loserPathLabel: 'Loser → Eliminated',
     date: s2.date,
     time: s2.time,
     venue,
-    status: 'Scheduled',
+    status: 'Pending',
     nextWinnerMatchId: 'ecc_q2',
     nextWinnerSlot: 'away',
   };
@@ -1843,12 +1747,13 @@ export function generateTop4PlayoffBracket(
     homeScore: null,
     awayScore: null,
     winnerTeamId: null,
+    resultType: null,
     winnerPathLabel: 'Winner → Grand Final',
     loserPathLabel: 'Loser → Eliminated',
     date: s3.date,
     time: s3.time,
     venue,
-    status: 'Scheduled',
+    status: 'Pending',
     nextWinnerMatchId: 'ecc_gf',
     nextWinnerSlot: 'away',
   };
@@ -1869,12 +1774,13 @@ export function generateTop4PlayoffBracket(
     homeScore: null,
     awayScore: null,
     winnerTeamId: null,
+    resultType: null,
     winnerPathLabel: 'Winner → Tournament Champion',
     loserPathLabel: 'Loser → Runner-Up',
     date: s4.date,
     time: s4.time,
     venue,
-    status: 'Scheduled',
+    status: 'Pending',
   };
 
   return recalculateKnockoutProgression([
@@ -1911,75 +1817,28 @@ export function recalculateKnockoutProgression(
     }
   });
 
-  // Multiple passes ensure cascading BYE & Double Elimination / Playoff dependencies settle cleanly
+  // Multiple passes ensure Double Elimination & Playoff dependencies settle cleanly
   for (let pass = 0; pass < cloned.length; pass++) {
     let changed = false;
 
     cloned.forEach((m) => {
-      // Auto-resolve BYE if a downstream LB/WB slot gets one real team + one BYE
-      if (
-        (m.homeTeamName === 'BYE' && m.awayTeamId) ||
-        (m.awayTeamName === 'BYE' && m.homeTeamId)
-      ) {
-        const realId = m.homeTeamId ?? m.awayTeamId;
-        if (!m.isBye || m.winnerTeamId !== realId) {
-          m.isBye = true;
-          m.status = 'Completed';
-          m.winnerTeamId = realId;
-          changed = true;
-        }
-      } else if (m.homeTeamName === 'BYE' && m.awayTeamName === 'BYE') {
-        if (!m.isBye) {
-          m.isBye = true;
-          m.status = 'Completed';
-          m.winnerTeamId = null;
-          changed = true;
-        }
-      }
-
       // Determine winner & loser for completed matches
       let winnerId: string | null = null;
-      let winnerName = 'BYE';
+      let winnerName = 'TBD';
       let winnerLogo: string | undefined;
       let loserId: string | null = null;
-      let loserName = 'BYE';
+      let loserName = 'TBD';
       let loserLogo: string | undefined;
 
-      if (m.isBye) {
-        if (m.homeTeamId) {
-          winnerId = m.homeTeamId;
-          winnerName = m.homeTeamName;
-          winnerLogo = m.homeLogoUrl;
-          loserId = null;
-          loserName = 'BYE';
-        } else if (m.awayTeamId) {
-          winnerId = m.awayTeamId;
-          winnerName = m.awayTeamName;
-          winnerLogo = m.awayLogoUrl;
-          loserId = null;
-          loserName = 'BYE';
-        }
-      } else if (m.status === 'Completed' && m.homeTeamId && m.awayTeamId) {
-        if (
-          m.isWalkover &&
-          m.winnerTeamId &&
-          (m.winnerTeamId === m.homeTeamId || m.winnerTeamId === m.awayTeamId)
-        ) {
-          winnerId = m.winnerTeamId;
-          if (winnerId === m.homeTeamId) {
-            winnerName = m.homeTeamName;
-            winnerLogo = m.homeLogoUrl;
-            loserId = m.awayTeamId;
-            loserName = m.awayTeamName;
-            loserLogo = m.awayLogoUrl;
-          } else {
-            winnerName = m.awayTeamName;
-            winnerLogo = m.awayLogoUrl;
-            loserId = m.homeTeamId;
-            loserName = m.homeTeamName;
-            loserLogo = m.homeLogoUrl;
-          }
-        } else if (m.homeScore !== null && m.awayScore !== null) {
+      if (m.status === 'Completed' && m.homeTeamId && m.awayTeamId) {
+        const confirmedWinnerId =
+          m.winnerTeamId === m.homeTeamId || m.resultType === 'home_win'
+            ? m.homeTeamId
+            : m.winnerTeamId === m.awayTeamId || m.resultType === 'away_win'
+            ? m.awayTeamId
+            : null;
+
+        if (m.homeScore !== null && m.awayScore !== null) {
           if (m.homeScore > m.awayScore) {
             winnerId = m.homeTeamId;
             winnerName = m.homeTeamName;
@@ -1994,12 +1853,9 @@ export function recalculateKnockoutProgression(
             loserId = m.homeTeamId;
             loserName = m.homeTeamName;
             loserLogo = m.homeLogoUrl;
-          } else if (
-            m.winnerTeamId &&
-            (m.winnerTeamId === m.homeTeamId || m.winnerTeamId === m.awayTeamId)
-          ) {
+          } else if (confirmedWinnerId) {
             // Tiebreaker / Extra Time / Penalty Shootout / Super Over winner explicitly confirmed
-            winnerId = m.winnerTeamId;
+            winnerId = confirmedWinnerId;
             if (winnerId === m.homeTeamId) {
               winnerName = m.homeTeamName;
               winnerLogo = m.homeLogoUrl;
@@ -2013,6 +1869,22 @@ export function recalculateKnockoutProgression(
               loserName = m.homeTeamName;
               loserLogo = m.homeLogoUrl;
             }
+          }
+        } else if (confirmedWinnerId) {
+          // Scoreless Admin WIN / LOST selection
+          winnerId = confirmedWinnerId;
+          if (winnerId === m.homeTeamId) {
+            winnerName = m.homeTeamName;
+            winnerLogo = m.homeLogoUrl;
+            loserId = m.awayTeamId;
+            loserName = m.awayTeamName;
+            loserLogo = m.awayLogoUrl;
+          } else {
+            winnerName = m.awayTeamName;
+            winnerLogo = m.awayLogoUrl;
+            loserId = m.homeTeamId;
+            loserName = m.homeTeamName;
+            loserLogo = m.homeLogoUrl;
           }
         }
       }
@@ -2039,7 +1911,7 @@ export function recalculateKnockoutProgression(
         }
       }
 
-      if (m.nextLoserMatchId && m.status === 'Completed' && (winnerId || m.isBye)) {
+      if (m.nextLoserMatchId && m.status === 'Completed' && winnerId) {
         const nextL = byId.get(m.nextLoserMatchId);
         if (nextL) {
           if (
@@ -2078,10 +1950,7 @@ export function computeTournamentProgress(workspace: TournamentWorkspace): {
   championName: string | null;
   runnerUpName: string | null;
 } {
-  const excludeByeFromPlayed = workspace.config.excludeByeFromPlayed !== false;
-  const statLeague = excludeByeFromPlayed
-    ? workspace.leagueMatches.filter((m) => !m.isBye)
-    : workspace.leagueMatches;
+  const statLeague = workspace.leagueMatches.filter((m) => !m.isBye);
   const completedStatLeague = statLeague.filter((m) => m.status === 'Completed');
   const allLeaguePlayed =
     workspace.leagueMatches.length > 0 &&
@@ -2257,7 +2126,10 @@ export function reconcileTournamentProgression(
   const hasPlayedKnockout = workspace.knockoutMatches.some(
     (m) =>
       !m.isBye &&
-      (m.status === 'Completed' || m.homeScore !== null || m.awayScore !== null)
+      (m.status === 'Completed' ||
+        m.homeScore !== null ||
+        m.awayScore !== null ||
+        Boolean(m.resultType))
   );
 
   if (!leagueReady) {

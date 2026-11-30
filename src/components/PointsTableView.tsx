@@ -197,13 +197,6 @@ export function PointsTableView({
     [allowDraws, overallStandings]
   );
 
-  const showByeCol = useMemo(
-    () =>
-      leagueMatches.some((m) => Boolean(m.isBye)) ||
-      overallStandings.some((r) => (r.byeWins || 0) + (r.byeLosses || 0) > 0),
-    [leagueMatches, overallStandings]
-  );
-
   const top4Rows = useMemo(() => overallStandings.slice(0, 4), [overallStandings]);
   const canLaunchTop4 = analysis.canFinalizeTop4;
 
@@ -239,15 +232,17 @@ export function PointsTableView({
     const as = hasA ? parseVal(d.away) : null;
 
     let nextStatus = d.status;
-    if (hs !== null && as !== null && nextStatus === 'Scheduled') {
+    if (hs !== null && as !== null && (nextStatus === 'Pending' || nextStatus === 'Scheduled')) {
       nextStatus = 'Completed';
     }
 
     let winnerId: string | null = null;
+    let resultType = m.resultType ?? null;
     if (nextStatus === 'Completed') {
       if (hs === null || as === null) {
         if (d.winnerTeamId && (d.winnerTeamId === m.homeTeamId || d.winnerTeamId === m.awayTeamId)) {
           winnerId = d.winnerTeamId;
+          resultType = winnerId === m.homeTeamId ? 'home_win' : 'away_win';
         } else {
           setQualificationNotice(
             `Enter scores for ${m.matchCode} or select the winning ${participantLabel.toLowerCase()} before saving.`
@@ -256,11 +251,14 @@ export function PointsTableView({
         }
       } else if (hs > as) {
         winnerId = m.homeTeamId;
+        resultType = 'home_win';
       } else if (as > hs) {
         winnerId = m.awayTeamId;
+        resultType = 'away_win';
       } else if (!allowDraws) {
         if (d.winnerTeamId && (d.winnerTeamId === m.homeTeamId || d.winnerTeamId === m.awayTeamId)) {
           winnerId = d.winnerTeamId;
+          resultType = winnerId === m.homeTeamId ? 'home_win' : 'away_win';
         } else {
           setQualificationNotice(
             `${config.sportName} is drawless. Scores for ${m.matchCode} are equal (${hs}-${as}) — select a Tiebreaker winner.`
@@ -269,7 +267,12 @@ export function PointsTableView({
         }
       } else if (d.winnerTeamId && (d.winnerTeamId === m.homeTeamId || d.winnerTeamId === m.awayTeamId)) {
         winnerId = d.winnerTeamId;
+        resultType = winnerId === m.homeTeamId ? 'home_win' : 'away_win';
+      } else {
+        resultType = 'draw';
       }
+    } else {
+      resultType = null;
     }
 
     onUpdateTieBreakMatch(m.id, {
@@ -277,6 +280,7 @@ export function PointsTableView({
       awayScore: as,
       status: nextStatus,
       winnerTeamId: winnerId,
+      resultType,
     });
 
     setTbDrafts((prev) => {
@@ -292,7 +296,8 @@ export function PointsTableView({
       homeScore: null,
       awayScore: null,
       winnerTeamId: null,
-      status: 'Scheduled',
+      resultType: null,
+      status: 'Pending',
     });
     setTbDrafts((prev) => {
       const next = { ...prev };
@@ -572,22 +577,7 @@ export function PointsTableView({
                     }
                     className="h-4 w-4 accent-[#D4AF37]"
                   />
-                  <span>Allow Drawn Matches in League Stage</span>
-                </label>
-
-                <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={config.excludeByeFromPlayed !== false}
-                    onChange={(e) =>
-                      onUpdateConfig({
-                        ...config,
-                        excludeByeFromPlayed: e.target.checked,
-                      })
-                    }
-                    className="h-4 w-4 accent-[#D4AF37]"
-                  />
-                  <span>Exclude BYE from Real Played Matches (MP)</span>
+                <span>Allow Drawn Matches in League Stage</span>
                 </label>
               </div>
 
@@ -715,11 +705,6 @@ export function PointsTableView({
             <div className="font-mono text-xs text-slate-300 tabular-nums">
               League Matches: {analysis.completedLeagueCount}/{analysis.playableLeagueCount} Completed
             </div>
-            {analysis.byeTotalCount > 0 && (
-              <div className="font-mono text-[11px] text-sky-300 tabular-nums">
-                BYE Fixtures: {analysis.byeCompletedCount}/{analysis.byeTotalCount} Settled
-              </div>
-            )}
           </div>
         </div>
 
@@ -1082,6 +1067,7 @@ export function PointsTableView({
                                     }
                                     className="rounded-lg border border-white/10 bg-black/50 px-2 py-1 text-[11px] text-slate-200"
                                   >
+                                    <option value="Pending">Pending</option>
                                     <option value="Scheduled">Scheduled</option>
                                     <option value="Live">Live</option>
                                     <option value="Completed">Completed</option>
@@ -1231,14 +1217,6 @@ export function PointsTableView({
                     <th className="py-3 px-3 text-right">W</th>
                     {showDrawsCol && <th className="py-3 px-3 text-right">D</th>}
                     <th className="py-3 px-3 text-right">L</th>
-                    {showByeCol && (
-                      <th
-                        className="py-3 px-3 text-right text-sky-300"
-                        title="BYE Fixture Win/Loss Results"
-                      >
-                        BYE
-                      </th>
-                    )}
                     <th className="py-3 px-3 text-right" title={statLabels.forFull}>
                       {statLabels.forShort}
                     </th>
@@ -1313,19 +1291,6 @@ export function PointsTableView({
                         <td className="py-3 px-3 text-right font-mono text-red-300 tabular-nums">
                           {row.losses}
                         </td>
-                        {showByeCol && (
-                          <td className="py-3 px-3 text-right font-mono text-xs tabular-nums">
-                            {(row.byeWins || 0) > 0 || (row.byeLosses || 0) > 0 ? (
-                              <span className="text-sky-300">
-                                {row.byeWins ? `${row.byeWins}W` : ''}
-                                {row.byeWins && row.byeLosses ? ' / ' : ''}
-                                {row.byeLosses ? `${row.byeLosses}L` : ''}
-                              </span>
-                            ) : (
-                              <span className="text-slate-600">-</span>
-                            )}
-                          </td>
-                        )}
                         <td className="py-3 px-3 text-right font-mono text-slate-300 tabular-nums">
                           {row.gf}
                         </td>

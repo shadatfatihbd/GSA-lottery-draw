@@ -12,6 +12,7 @@ import {
   Save,
   Share2,
   Swords,
+  Trash2,
 } from 'lucide-react';
 import {
   getEffectiveStatLabels,
@@ -19,13 +20,12 @@ import {
   inferGamePresetFromSportName,
 } from '../constants/gamePresets';
 import {
-  ByeResult,
   FixtureConfig,
   FixtureMatch,
+  MatchResultType,
   MatchStatus,
   TournamentGroup,
 } from '../types/tournamentSystem';
-import { getByeParticipantInfo, resolveByeOutcome } from '../utils/fixtureEngine';
 import { copyToClipboard } from '../utils/shareUtils';
 import {
   exportFixturePdf,
@@ -41,6 +41,7 @@ interface MatchScheduleViewProps {
   highlightedMatchCode?: string | null;
   isAdmin: boolean;
   onUpdateMatch: (matchId: string, patch: Partial<FixtureMatch>) => void;
+  onDeleteMatch?: (matchId: string) => void;
   onSelectMatchCode?: (matchCode: string | null) => void;
   onGoToGenerator: () => void;
   onGoToPointsTable: () => void;
@@ -48,6 +49,7 @@ interface MatchScheduleViewProps {
 }
 
 const STATUS_OPTIONS: MatchStatus[] = [
+  'Pending',
   'Scheduled',
   'Live',
   'Completed',
@@ -56,6 +58,7 @@ const STATUS_OPTIONS: MatchStatus[] = [
 ];
 
 const STATUS_COLOR: Record<MatchStatus, string> = {
+  Pending: 'text-sky-200 border-sky-400/35 bg-sky-500/10',
   Scheduled: 'text-slate-300 border-white/10 bg-black/35',
   Live: 'text-amber-300 border-amber-500/45 bg-amber-500/10',
   Completed: 'text-emerald-300 border-emerald-500/45 bg-emerald-500/10',
@@ -71,6 +74,7 @@ export function MatchScheduleView({
   highlightedMatchCode = null,
   isAdmin,
   onUpdateMatch,
+  onDeleteMatch,
   onSelectMatchCode,
   onGoToGenerator,
   onGoToPointsTable,
@@ -87,7 +91,7 @@ export function MatchScheduleView({
   const [scoreNotice, setScoreNotice] = useState<string | null>(null);
 
   const [editingMetaId, setEditingMetaId] = useState<string | null>(null);
-  const [openByeResultsId, setOpenByeResultsId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [scoreDrafts, setScoreDrafts] = useState<
     Record<
       string,
@@ -144,63 +148,49 @@ export function MatchScheduleView({
     });
   }, [matches, filterRound, filterGroup, filterStatus]);
 
-  const excludeByeFromPlayed = config.excludeByeFromPlayed !== false;
-  const statMatches = useMemo(
-    () => (excludeByeFromPlayed ? matches.filter((m) => !m.isBye) : matches),
-    [matches, excludeByeFromPlayed]
-  );
+  const statMatches = useMemo(() => matches.filter((m) => !m.isBye), [matches]);
   const completedCount = useMemo(
     () => statMatches.filter((m) => m.status === 'Completed').length,
     [statMatches]
   );
   const playableCount = statMatches.length;
-  const byeMatchesCount = useMemo(
-    () => matches.filter((m) => Boolean(m.isBye)).length,
-    [matches]
-  );
-  const byeCompletedCount = useMemo(
-    () => matches.filter((m) => Boolean(m.isBye) && m.status === 'Completed').length,
-    [matches]
-  );
 
-  const handleSelectByeResult = (m: FixtureMatch, outcome: ByeResult) => {
-    if (!isAdmin) return;
-    setScoreNotice(null);
-    const { participantId, participantName, participantLogoUrl } = getByeParticipantInfo(m);
-    onUpdateMatch(m.id, {
-      homeTeamId: participantId,
-      homeTeamName: participantName,
-      homeLogoUrl: participantLogoUrl,
-      awayTeamId: null,
-      awayTeamName: 'BYE',
-      awayLogoUrl: undefined,
-      homeScore: null,
-      awayScore: null,
-      byeResult: outcome,
-      winnerTeamId: outcome === 'win' ? participantId : null,
-      status: 'Completed',
-    });
-    setOpenByeResultsId(null);
+  const resolveDisplayedOutcome = (m: FixtureMatch): MatchResultType | null => {
+    if (m.status !== 'Completed') return null;
+    if (m.resultType) return m.resultType;
+    if (m.winnerTeamId && m.homeTeamId && m.winnerTeamId === m.homeTeamId) return 'home_win';
+    if (m.winnerTeamId && m.awayTeamId && m.winnerTeamId === m.awayTeamId) return 'away_win';
+    if (m.homeScore !== null && m.awayScore !== null) {
+      if (m.homeScore > m.awayScore) return 'home_win';
+      if (m.awayScore > m.homeScore) return 'away_win';
+      return 'draw';
+    }
+    return null;
   };
 
-  const handleResetByeResult = (m: FixtureMatch) => {
+  const handleQuickResult = (m: FixtureMatch, resultType: MatchResultType) => {
     if (!isAdmin) return;
     setScoreNotice(null);
-    const { participantId, participantName, participantLogoUrl } = getByeParticipantInfo(m);
+    const winnerTeamId =
+      resultType === 'home_win'
+        ? m.homeTeamId
+        : resultType === 'away_win'
+        ? m.awayTeamId
+        : null;
+
     onUpdateMatch(m.id, {
-      homeTeamId: participantId,
-      homeTeamName: participantName,
-      homeLogoUrl: participantLogoUrl,
-      awayTeamId: null,
-      awayTeamName: 'BYE',
-      awayLogoUrl: undefined,
+      status: 'Completed',
+      winnerTeamId,
+      resultType,
       homeScore: null,
       awayScore: null,
-      byeResult: null,
-      winnerTeamId: null,
-      status: 'Scheduled',
     });
-    setOpenByeResultsId(null);
+
+    setScoreDrafts((prev) => {
+      const next = { ...prev };
+      delete next[m.id];
+      return next;
+    });
   };
 
   const getDraft = (m: FixtureMatch) => {
@@ -238,23 +228,28 @@ export function MatchScheduleView({
     const as = hasAway ? parseVal(draft.away) : null;
 
     let nextStatus = draft.status;
-    if (hs !== null && as !== null && nextStatus === 'Scheduled') {
+    if (hs !== null && as !== null && (nextStatus === 'Pending' || nextStatus === 'Scheduled')) {
       nextStatus = 'Completed';
     }
 
     let winnerTeamId: string | null = null;
+    let resultType: MatchResultType | null = m.resultType ?? null;
+
     if (nextStatus === 'Completed') {
       if (hs !== null && as !== null) {
         if (hs > as) {
           winnerTeamId = m.homeTeamId;
+          resultType = 'home_win';
         } else if (as > hs) {
           winnerTeamId = m.awayTeamId;
+          resultType = 'away_win';
         } else if (!allowDraws) {
           if (
             draft.winnerTeamId &&
             (draft.winnerTeamId === m.homeTeamId || draft.winnerTeamId === m.awayTeamId)
           ) {
             winnerTeamId = draft.winnerTeamId;
+            resultType = winnerTeamId === m.homeTeamId ? 'home_win' : 'away_win';
           } else {
             setScoreNotice(
               `${m.matchCode}: ${config.sportName} is set to drawless mode. Select the Tiebreaker winner before saving equal scores (${hs}-${as}).`
@@ -266,13 +261,28 @@ export function MatchScheduleView({
           (draft.winnerTeamId === m.homeTeamId || draft.winnerTeamId === m.awayTeamId)
         ) {
           winnerTeamId = draft.winnerTeamId;
+          resultType = winnerTeamId === m.homeTeamId ? 'home_win' : 'away_win';
+        } else {
+          winnerTeamId = null;
+          resultType = 'draw';
         }
       } else if (
         draft.winnerTeamId &&
         (draft.winnerTeamId === m.homeTeamId || draft.winnerTeamId === m.awayTeamId)
       ) {
         winnerTeamId = draft.winnerTeamId;
+        resultType = winnerTeamId === m.homeTeamId ? 'home_win' : 'away_win';
+      } else if (m.resultType === 'draw' && allowDraws) {
+        winnerTeamId = null;
+        resultType = 'draw';
+      } else {
+        setScoreNotice(
+          `${m.matchCode}: Use WIN / LOST${allowDraws ? ' / DRAW' : ''} buttons or enter both scores before saving Completed status.`
+        );
+        return;
       }
+    } else {
+      resultType = null;
     }
 
     onUpdateMatch(m.id, {
@@ -280,6 +290,7 @@ export function MatchScheduleView({
       awayScore: as,
       status: nextStatus,
       winnerTeamId,
+      resultType,
     });
 
     setScoreDrafts((prev) => {
@@ -294,7 +305,8 @@ export function MatchScheduleView({
       homeScore: null,
       awayScore: null,
       winnerTeamId: null,
-      status: 'Scheduled',
+      resultType: null,
+      status: 'Pending',
     });
     setScoreDrafts((prev) => {
       const next = { ...prev };
@@ -341,7 +353,7 @@ export function MatchScheduleView({
 
   const sections = useMemo(() => {
     if (layoutMode === 'cards') {
-      return [{ title: 'All Scheduled Matches', items: filteredMatches }];
+      return [{ title: 'All Fixtures', items: filteredMatches }];
     }
     if (layoutMode === 'groups' && groups.length > 0) {
       const map = new Map<string, FixtureMatch[]>();
@@ -420,11 +432,6 @@ export function MatchScheduleView({
               <div className="font-mono text-sm font-bold text-[#F5D76E] tabular-nums">
                 {completedCount} / {playableCount}
               </div>
-              {byeMatchesCount > 0 && excludeByeFromPlayed && (
-                <div className="font-mono text-[10px] text-slate-400 tabular-nums">
-                  BYE: {byeCompletedCount}/{byeMatchesCount}
-                </div>
-              )}
             </div>
             <button
               type="button"
@@ -672,27 +679,55 @@ export function MatchScheduleView({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {m.isBye && (
-                          <span className="px-2 py-0.5 rounded-lg border border-sky-400/35 bg-sky-500/10 text-[10px] font-mono font-bold text-sky-300">
-                            BYE FIXTURE
-                          </span>
-                        )}
                         <span
                           className={`px-2.5 py-0.5 rounded-lg border text-[11px] font-medium ${STATUS_COLOR[m.status]}`}
                         >
                           {m.status}
                         </span>
                         {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingMetaId(isEditingMeta ? null : m.id)
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-white/10 text-[11px] text-slate-300 hover:text-white transition-colors"
-                          >
-                            <Edit3 size={11} />
-                            <span>{isEditingMeta ? 'Done' : 'Schedule'}</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingMetaId(isEditingMeta ? null : m.id)
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-white/10 text-[11px] text-slate-300 hover:text-white transition-colors"
+                            >
+                              <Edit3 size={11} />
+                              <span>{isEditingMeta ? 'Done' : 'Schedule'}</span>
+                            </button>
+                            {onDeleteMatch &&
+                              (confirmDeleteId === m.id ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmDeleteId(null);
+                                      onDeleteMatch(m.id);
+                                    }}
+                                    className="px-2 py-0.5 rounded-lg bg-red-500 text-white text-[11px] font-bold hover:bg-red-600 transition-colors"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-0.5 rounded-lg border border-white/15 text-[11px] text-slate-300 hover:text-white transition-colors"
+                                  >
+                                    Cancel
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(m.id)}
+                                  title="Delete Fixture"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-white/10 text-[11px] text-slate-400 hover:border-red-500/40 hover:text-red-300 transition-colors"
+                                >
+                                  <Trash2 size={11} />
+                                </button>
+                              ))}
+                          </>
                         )}
                       </div>
                     </div>
@@ -722,247 +757,255 @@ export function MatchScheduleView({
                       </div>
                     )}
 
-                    {/* Main Matchup & Score / BYE Results Row */}
-                    {m.isBye ? (
-                      (() => {
-                        const { participantName } = getByeParticipantInfo(m);
-                        const byeOutcome = resolveByeOutcome(m);
-                        const isResultsOpen = openByeResultsId === m.id;
-                        return (
-                          <div className="space-y-3">
-                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                              <div className="flex items-center gap-2.5 flex-wrap">
+                    {/* Main Matchup & Score Row */}
+                    {(() => {
+                      const outcome = resolveDisplayedOutcome(m);
+                      const homeWon = outcome === 'home_win';
+                      const awayWon = outcome === 'away_win';
+                      const isDraw = outcome === 'draw';
+                      return (
+                        <div className="space-y-3">
+                          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                            <div className="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                              <div className="flex items-center justify-end gap-2 min-w-0">
+                                {outcome && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                                      homeWon
+                                        ? 'border border-emerald-500/45 bg-emerald-500/15 text-emerald-300'
+                                        : isDraw
+                                        ? 'border border-sky-400/40 bg-sky-500/10 text-sky-300'
+                                        : 'border border-red-500/35 bg-red-500/10 text-red-300'
+                                    }`}
+                                  >
+                                    {homeWon ? 'WIN' : isDraw ? 'DRAW' : 'LOST'}
+                                  </span>
+                                )}
                                 <span
-                                  className={`text-sm sm:text-base font-bold ${
-                                    byeOutcome === 'win'
+                                  className={`text-right text-sm sm:text-base font-semibold truncate ${
+                                    homeWon
                                       ? 'text-[#F5D76E]'
-                                      : byeOutcome === 'loss'
-                                      ? 'text-red-300'
+                                      : awayWon
+                                      ? 'text-slate-400'
                                       : 'text-white'
                                   }`}
                                 >
-                                  {participantName}
+                                  {m.homeTeamName}
                                 </span>
-                                <span className="font-mono text-xs text-[#D4AF37]">vs</span>
-                                <span className="px-2.5 py-0.5 rounded-lg border border-white/15 bg-white/[0.04] font-mono text-xs font-bold text-slate-300">
-                                  BYE
-                                </span>
+                              </div>
 
-                                {byeOutcome === 'win' ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 font-mono text-[11px] font-bold text-emerald-300">
-                                    WIN (+{config.pointRules.win} pts)
-                                  </span>
-                                ) : byeOutcome === 'loss' ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-red-500/45 bg-red-500/15 font-mono text-[11px] font-bold text-red-300">
-                                    LOST (+{config.pointRules.loss} pts)
-                                  </span>
+                              <div className="flex items-center gap-1.5">
+                                {isAdmin ? (
+                                  <>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={allowDecimals ? 'any' : 1}
+                                      aria-label={`${m.homeTeamName} score`}
+                                      value={draft.home}
+                                      onChange={(e) => setDraft(m, { home: e.target.value })}
+                                      placeholder="-"
+                                      className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                                    />
+                                    <span className="font-mono text-xs text-slate-500">:</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={allowDecimals ? 'any' : 1}
+                                      aria-label={`${m.awayTeamName} score`}
+                                      value={draft.away}
+                                      onChange={(e) => setDraft(m, { away: e.target.value })}
+                                      placeholder="-"
+                                      className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
+                                    />
+                                  </>
                                 ) : (
-                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg border border-white/10 bg-black/30 font-mono text-[11px] text-slate-400">
-                                    Awaiting Result
-                                  </span>
+                                  <>
+                                    <span className="w-11 h-9 rounded-xl border border-white/10 bg-black/40 inline-flex items-center justify-center font-mono text-sm font-bold text-white tabular-nums">
+                                      {m.homeScore !== null ? m.homeScore : '-'}
+                                    </span>
+                                    <span className="font-mono text-xs text-slate-500">:</span>
+                                    <span className="w-11 h-9 rounded-xl border border-white/10 bg-black/40 inline-flex items-center justify-center font-mono text-sm font-bold text-white tabular-nums">
+                                      {m.awayScore !== null ? m.awayScore : '-'}
+                                    </span>
+                                  </>
                                 )}
                               </div>
 
-                              {isAdmin && (
-                                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setOpenByeResultsId(isResultsOpen ? null : m.id)
-                                    }
-                                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-[0.98] ${
-                                      isResultsOpen
-                                        ? 'border border-[#D4AF37]/60 bg-[#D4AF37]/20 text-[#F5D76E]'
-                                        : 'bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E]'
+                              <div className="flex items-center justify-start gap-2 min-w-0">
+                                <span
+                                  className={`text-left text-sm sm:text-base font-semibold truncate ${
+                                    awayWon
+                                      ? 'text-[#F5D76E]'
+                                      : homeWon
+                                      ? 'text-slate-400'
+                                      : 'text-white'
+                                  }`}
+                                >
+                                  {m.awayTeamName}
+                                </span>
+                                {outcome && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                                      awayWon
+                                        ? 'border border-emerald-500/45 bg-emerald-500/15 text-emerald-300'
+                                        : isDraw
+                                        ? 'border border-sky-400/40 bg-sky-500/10 text-sky-300'
+                                        : 'border border-red-500/35 bg-red-500/10 text-red-300'
                                     }`}
                                   >
-                                    <span>Results</span>
-                                  </button>
-
-                                  {byeOutcome !== null && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleResetByeResult(m)}
-                                      title="Reset BYE Result"
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
-                                    >
-                                      <RotateCcw size={12} />
-                                      <span>Reset</span>
-                                    </button>
-                                  )}
-                                </div>
-                              )}
+                                    {awayWon ? 'WIN' : isDraw ? 'DRAW' : 'LOST'}
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
-                            {isAdmin && isResultsOpen && (
-                              <div className="apple-subcard rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 border border-[#D4AF37]/30">
-                                <div className="text-xs text-slate-300">
-                                  Select official BYE result for{' '}
-                                  <strong className="text-white">{participantName}</strong>{' '}
-                                  <span className="text-slate-400">
-                                    (updates fixture &amp; standings immediately):
-                                  </span>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2">
+                            {isAdmin && (
+                              <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                                {((!allowDraws &&
+                                  draft.home.trim() !== '' &&
+                                  draft.away.trim() !== '' &&
+                                  parseFloat(draft.home) === parseFloat(draft.away)) ||
+                                  draft.winnerTeamId) && (
+                                  <select
+                                    aria-label={`${m.matchCode} tiebreaker winner`}
+                                    value={draft.winnerTeamId}
+                                    onChange={(e) =>
+                                      setDraft(m, { winnerTeamId: e.target.value })
+                                    }
+                                    className="rounded-xl border border-amber-500/40 bg-black/40 px-2.5 py-1.5 text-xs text-amber-200 focus:border-[#D4AF37]/80 focus:outline-none"
+                                  >
+                                    <option value="">
+                                      {!allowDraws ? 'Select Winner*' : 'Tiebreaker Winner'}
+                                    </option>
+                                    {m.homeTeamId && (
+                                      <option value={m.homeTeamId}>W: {m.homeTeamName}</option>
+                                    )}
+                                    {m.awayTeamId && (
+                                      <option value={m.awayTeamId}>W: {m.awayTeamName}</option>
+                                    )}
+                                  </select>
+                                )}
+
+                                <select
+                                  aria-label="Match status"
+                                  value={draft.status}
+                                  onChange={(e) =>
+                                    setDraft(m, { status: e.target.value as MatchStatus })
+                                  }
+                                  className="rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
+                                >
+                                  {STATUS_OPTIONS.map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveMatchResult(m)}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
+                                >
+                                  <Save size={13} />
+                                  <span>Save Result</span>
+                                </button>
+
+                                {(m.status === 'Completed' ||
+                                  m.homeScore !== null ||
+                                  m.awayScore !== null ||
+                                  Boolean(m.resultType)) && (
                                   <button
                                     type="button"
-                                    onClick={() => handleSelectByeResult(m, 'win')}
-                                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] ${
-                                      byeOutcome === 'win'
-                                        ? 'border-emerald-400 bg-emerald-500 text-[#05070E]'
-                                        : 'border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200'
-                                    }`}
+                                    onClick={() => handleResetMatch(m)}
+                                    title="Reset Match"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
                                   >
-                                    <Check size={13} />
-                                    <span>WIN (+{config.pointRules.win} pts)</span>
+                                    <RotateCcw size={12} />
+                                    <span>Reset</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSelectByeResult(m, 'loss')}
-                                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] ${
-                                      byeOutcome === 'loss'
-                                        ? 'border-red-400 bg-red-500 text-white'
-                                        : 'border-red-500/45 bg-red-500/15 hover:bg-red-500/25 text-red-200'
-                                    }`}
-                                  >
-                                    <span>LOST (+{config.pointRules.loss} pts)</span>
-                                  </button>
-                                </div>
+                                )}
                               </div>
                             )}
                           </div>
-                        );
-                      })()
-                    ) : (
-                      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                        <div className="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-                          <div
-                            className={`text-right text-sm sm:text-base font-semibold truncate ${
-                              m.winnerTeamId && m.winnerTeamId === m.homeTeamId
-                                ? 'text-[#F5D76E]'
-                                : 'text-white'
-                            }`}
-                          >
-                            {m.homeTeamName}
-                          </div>
 
-                          <div className="flex items-center gap-1.5">
-                            {isAdmin ? (
-                              <>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step={allowDecimals ? 'any' : 1}
-                                  aria-label={`${m.homeTeamName} score`}
-                                  value={draft.home}
-                                  onChange={(e) => setDraft(m, { home: e.target.value })}
-                                  placeholder="-"
-                                  className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
-                                />
-                                <span className="font-mono text-xs text-slate-500">:</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step={allowDecimals ? 'any' : 1}
-                                  aria-label={`${m.awayTeamName} score`}
-                                  value={draft.away}
-                                  onChange={(e) => setDraft(m, { away: e.target.value })}
-                                  placeholder="-"
-                                  className="w-12 h-9 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-sm font-bold text-white focus:border-[#D4AF37] focus:outline-none tabular-nums"
-                                />
-                              </>
-                            ) : (
-                              <>
-                                <span className="w-11 h-9 rounded-xl border border-white/10 bg-black/40 inline-flex items-center justify-center font-mono text-sm font-bold text-white tabular-nums">
-                                  {m.homeScore !== null ? m.homeScore : '-'}
+                          {/* Admin Quick Result Selection Bar (WIN / LOST / DRAW) */}
+                          {isAdmin && (
+                            <div className="apple-subcard rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 border border-white/[0.06]">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-medium text-slate-400 mr-1 truncate max-w-[140px]">
+                                  {m.homeTeamName}:
                                 </span>
-                                <span className="font-mono text-xs text-slate-500">:</span>
-                                <span className="w-11 h-9 rounded-xl border border-white/10 bg-black/40 inline-flex items-center justify-center font-mono text-sm font-bold text-white tabular-nums">
-                                  {m.awayScore !== null ? m.awayScore : '-'}
-                                </span>
-                              </>
-                            )}
-                          </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickResult(m, 'home_win')}
+                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-[0.98] ${
+                                    homeWon
+                                      ? 'border-emerald-400 bg-emerald-500 text-[#05070E]'
+                                      : 'border-emerald-500/40 bg-emerald-500/12 hover:bg-emerald-500/25 text-emerald-200'
+                                  }`}
+                                >
+                                  WIN
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickResult(m, 'away_win')}
+                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-[0.98] ${
+                                    awayWon
+                                      ? 'border-red-400 bg-red-500 text-white'
+                                      : 'border-red-500/40 bg-red-500/12 hover:bg-red-500/25 text-red-200'
+                                  }`}
+                                >
+                                  LOST
+                                </button>
+                              </div>
 
-                          <div
-                            className={`text-left text-sm sm:text-base font-semibold truncate ${
-                              m.winnerTeamId && m.winnerTeamId === m.awayTeamId
-                                ? 'text-[#F5D76E]'
-                                : 'text-white'
-                            }`}
-                          >
-                            {m.awayTeamName}
-                          </div>
+                              {allowDraws && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickResult(m, 'draw')}
+                                  className={`px-3 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-[0.98] ${
+                                    isDraw
+                                      ? 'border-sky-400 bg-sky-500 text-[#05070E]'
+                                      : 'border-sky-400/40 bg-sky-500/12 hover:bg-sky-500/25 text-sky-200'
+                                  }`}
+                                >
+                                  DRAW
+                                </button>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-medium text-slate-400 mr-1 truncate max-w-[140px]">
+                                  {m.awayTeamName}:
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickResult(m, 'away_win')}
+                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-[0.98] ${
+                                    awayWon
+                                      ? 'border-emerald-400 bg-emerald-500 text-[#05070E]'
+                                      : 'border-emerald-500/40 bg-emerald-500/12 hover:bg-emerald-500/25 text-emerald-200'
+                                  }`}
+                                >
+                                  WIN
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickResult(m, 'home_win')}
+                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all active:scale-[0.98] ${
+                                    homeWon
+                                      ? 'border-red-400 bg-red-500 text-white'
+                                      : 'border-red-500/40 bg-red-500/12 hover:bg-red-500/25 text-red-200'
+                                  }`}
+                                >
+                                  LOST
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-
-                        {isAdmin && (
-                          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-                            {((!allowDraws &&
-                              draft.home.trim() !== '' &&
-                              draft.away.trim() !== '' &&
-                              parseFloat(draft.home) === parseFloat(draft.away)) ||
-                              draft.winnerTeamId) && (
-                              <select
-                                aria-label={`${m.matchCode} tiebreaker winner`}
-                                value={draft.winnerTeamId}
-                                onChange={(e) =>
-                                  setDraft(m, { winnerTeamId: e.target.value })
-                                }
-                                className="rounded-xl border border-amber-500/40 bg-black/40 px-2.5 py-1.5 text-xs text-amber-200 focus:border-[#D4AF37]/80 focus:outline-none"
-                              >
-                                <option value="">
-                                  {!allowDraws ? 'Select Winner*' : 'Tiebreaker Winner'}
-                                </option>
-                                {m.homeTeamId && (
-                                  <option value={m.homeTeamId}>W: {m.homeTeamName}</option>
-                                )}
-                                {m.awayTeamId && (
-                                  <option value={m.awayTeamId}>W: {m.awayTeamName}</option>
-                                )}
-                              </select>
-                            )}
-
-                            <select
-                              aria-label="Match status"
-                              value={draft.status}
-                              onChange={(e) =>
-                                setDraft(m, { status: e.target.value as MatchStatus })
-                              }
-                              className="rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#D4AF37]/80 focus:outline-none"
-                            >
-                              {STATUS_OPTIONS.map((st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ))}
-                            </select>
-
-                            <button
-                              type="button"
-                              onClick={() => handleSaveMatchResult(m)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] text-xs font-bold transition-all active:scale-[0.98] whitespace-nowrap"
-                            >
-                              <Save size={13} />
-                              <span>Save Result</span>
-                            </button>
-
-                            {(m.status === 'Completed' ||
-                              m.homeScore !== null ||
-                              m.awayScore !== null) && (
-                              <button
-                                type="button"
-                                onClick={() => handleResetMatch(m)}
-                                title="Reset Match"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
-                              >
-                                <RotateCcw size={12} />
-                                <span>Reset</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      );
+                    })()}
                   </article>
                 );
               })}
