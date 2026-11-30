@@ -54,6 +54,8 @@ export type TieResolutionMethod =
 
 export type TieBreakPlayoffFormat = 'single' | 'two_match';
 
+export type ByeResult = 'win' | 'loss';
+
 export interface SportStatLabels {
   forShort: string;
   forFull: string;
@@ -90,6 +92,7 @@ export interface FixtureConfig {
   gamePresetId?: GamePresetId;
   participantMode?: ParticipantMode;
   allowDraws?: boolean;
+  excludeByeFromPlayed?: boolean;
   statLabels?: Partial<SportStatLabels>;
   fixtureFormat: FixtureFormat;
   matchFormat: string;
@@ -148,6 +151,7 @@ export interface FixtureMatch {
   loserPathLabel?: string;
   isWalkover?: boolean;
   isBye?: boolean;
+  byeResult?: ByeResult | null;
   date: string;
   time: string;
   venue: string;
@@ -173,6 +177,9 @@ export interface PointsRow {
   ga: number;
   gd: number;
   points: number;
+  byeWins?: number;
+  byeLosses?: number;
+  byePoints?: number;
   h2hPoints?: number;
   tieBreakPlayed?: number;
   tieBreakPoints?: number;
@@ -216,6 +223,8 @@ export interface Top4QualificationAnalysis {
   allLeagueCompleted: boolean;
   playableLeagueCount: number;
   completedLeagueCount: number;
+  byeTotalCount: number;
+  byeCompletedCount: number;
   standings: PointsRow[];
   tieGroups: QualificationTieGroup[];
   blockingTieGroups: QualificationTieGroup[];

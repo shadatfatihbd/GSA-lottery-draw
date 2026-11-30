@@ -1,4 +1,5 @@
 import {
+  ByeResult,
   FixtureConfig,
   FixtureMatch,
   GroupDistributionMethod,
@@ -16,6 +17,42 @@ import {
 import { shuffleArray } from './lotteryEngine';
 
 const BYE_ID = '__BYE__';
+
+/**
+ * Resolves the effective WIN/LOST outcome of a BYE fixture.
+ */
+export function resolveByeOutcome(match: FixtureMatch): ByeResult | null {
+  if (!match.isBye) return null;
+  if (match.byeResult === 'win' || match.byeResult === 'loss') {
+    return match.byeResult;
+  }
+  if (match.status !== 'Completed') return null;
+  const participantId = match.homeTeamId ?? match.awayTeamId;
+  if (participantId && match.winnerTeamId === participantId) return 'win';
+  return 'loss';
+}
+
+/**
+ * Normalizes a BYE fixture so it always displays as "Participant Name vs BYE".
+ */
+export function getByeParticipantInfo(match: FixtureMatch): {
+  participantId: string | null;
+  participantName: string;
+  participantLogoUrl?: string;
+} {
+  if (match.homeTeamId && match.homeTeamName.toUpperCase() !== 'BYE') {
+    return {
+      participantId: match.homeTeamId,
+      participantName: match.homeTeamName,
+      participantLogoUrl: match.homeLogoUrl,
+    };
+  }
+  return {
+    participantId: match.awayTeamId,
+    participantName: match.awayTeamName.toUpperCase() === 'BYE' ? match.homeTeamName : match.awayTeamName,
+    participantLogoUrl: match.awayLogoUrl ?? match.homeLogoUrl,
+  };
+}
 
 /**
  * Removes blank names and deduplicates participant IDs/names before generating fixtures.
@@ -172,18 +209,22 @@ export function generateRoundRobinMatches(
         groupName,
         tieBreakGroupId,
         tieBreakRound,
-        homeTeamId: tA.id === BYE_ID ? null : tA.id,
-        homeTeamName: tA.name,
-        awayTeamId: tB.id === BYE_ID ? null : tB.id,
-        awayTeamName: tB.name,
+        // Always display BYE fixtures as "Participant Name vs BYE"
+        homeTeamId: isByeMatch && realTeamIfBye ? realTeamIfBye.id : tA.id === BYE_ID ? null : tA.id,
+        homeTeamName: isByeMatch && realTeamIfBye ? realTeamIfBye.name : tA.name,
+        homeLogoUrl: isByeMatch && realTeamIfBye ? realTeamIfBye.logoUrl : tA.logoUrl,
+        awayTeamId: isByeMatch ? null : tB.id === BYE_ID ? null : tB.id,
+        awayTeamName: isByeMatch ? 'BYE' : tB.name,
+        awayLogoUrl: isByeMatch ? undefined : tB.logoUrl,
         homeScore: null,
         awayScore: null,
-        winnerTeamId: isByeMatch && realTeamIfBye ? realTeamIfBye.id : null,
+        winnerTeamId: null,
         isBye: isByeMatch,
+        byeResult: null,
         date: scheduled.date,
         time: scheduled.time,
         venue: config.defaultVenue || 'Main Ground',
-        status: isByeMatch ? 'Completed' : 'Scheduled',
+        status: 'Scheduled',
       });
 
       matchCounter++;
@@ -206,7 +247,7 @@ export function generateRoundRobinMatches(
         : groupName
         ? `${groupName} · Round ${roundNumber}`
         : `Round ${roundNumber}`;
-    const swap = config.reverseSecondLeg;
+    const swap = config.reverseSecondLeg && !m.isBye;
     const scheduled = addMinutesToDateTime(
       config.startDate,
       config.startTime,
@@ -235,8 +276,9 @@ export function generateRoundRobinMatches(
       awayTeamName: awayName,
       homeScore: null,
       awayScore: null,
-      winnerTeamId: m.isBye ? m.winnerTeamId : null,
-      status: m.isBye ? 'Completed' : 'Scheduled',
+      winnerTeamId: null,
+      byeResult: null,
+      status: 'Scheduled',
       date: scheduled.date,
       time: scheduled.time,
     };
@@ -430,6 +472,9 @@ export function computePointsTable(
       ga: 0,
       gd: 0,
       points: 0,
+      byeWins: 0,
+      byeLosses: 0,
+      byePoints: 0,
     });
   });
 
@@ -448,7 +493,16 @@ export function computePointsTable(
       (!options?.groupId || m.groupId === options.groupId)
   );
 
+  const completedByeMatches = combinedSource.filter(
+    (m) =>
+      m.status === 'Completed' &&
+      Boolean(m.isBye) &&
+      Boolean(m.homeTeamId || m.awayTeamId) &&
+      (!options?.groupId || m.groupId === options.groupId)
+  );
+
   const { win, draw, loss } = config.pointRules;
+  const excludeByeFromPlayed = config.excludeByeFromPlayed !== false;
 
   relevantMatches.forEach((m) => {
     const home = statsMap.get(m.homeTeamId!);
@@ -483,6 +537,34 @@ export function computePointsTable(
       away.draws += 1;
       home.points = Number((home.points + draw).toFixed(2));
       away.points = Number((away.points + draw).toFixed(2));
+    }
+  });
+
+  // Apply completed BYE fixture outcomes (WIN / LOST) without forcing fake real-match stats when excluded
+  completedByeMatches.forEach((m) => {
+    const outcome = resolveByeOutcome(m);
+    if (!outcome) return;
+    const { participantId } = getByeParticipantInfo(m);
+    if (!participantId) return;
+    const team = statsMap.get(participantId);
+    if (!team) return;
+
+    if (outcome === 'win') {
+      team.byeWins = (team.byeWins || 0) + 1;
+      team.byePoints = Number(((team.byePoints || 0) + win).toFixed(2));
+      team.points = Number((team.points + win).toFixed(2));
+      if (!excludeByeFromPlayed) {
+        team.played += 1;
+        team.wins += 1;
+      }
+    } else {
+      team.byeLosses = (team.byeLosses || 0) + 1;
+      team.byePoints = Number(((team.byePoints || 0) + loss).toFixed(2));
+      team.points = Number((team.points + loss).toFixed(2));
+      if (!excludeByeFromPlayed) {
+        team.played += 1;
+        team.losses += 1;
+      }
     }
   });
 
@@ -623,10 +705,19 @@ export function analyzeTop4Qualification(
     top4Finalized?: boolean;
   }
 ): Top4QualificationAnalysis {
-  const playableLeague = leagueMatches.filter((m) => !m.isBye);
-  const completedLeague = playableLeague.filter((m) => m.status === 'Completed');
+  const realLeagueMatches = leagueMatches.filter((m) => !m.isBye);
+  const completedRealLeague = realLeagueMatches.filter((m) => m.status === 'Completed');
+  const byeLeagueMatches = leagueMatches.filter((m) => Boolean(m.isBye));
+  const completedByeLeague = byeLeagueMatches.filter((m) => m.status === 'Completed');
+
+  const excludeByeFromPlayed = config.excludeByeFromPlayed !== false;
+  const statDenominator = excludeByeFromPlayed ? realLeagueMatches : leagueMatches;
+  const statCompleted = excludeByeFromPlayed ? completedRealLeague : leagueMatches.filter((m) => m.status === 'Completed');
+
+  // All regular league fixtures (real matches + BYE fixtures awaiting WIN/LOST selection) must settle
   const allLeagueCompleted =
-    playableLeague.length > 0 && completedLeague.length === playableLeague.length;
+    leagueMatches.length > 0 &&
+    leagueMatches.every((m) => m.status === 'Completed' || m.status === 'Cancelled');
 
   const leagueReadyForQualification =
     allLeagueCompleted || Boolean(options?.leagueCompletedConfirmed);
@@ -636,15 +727,32 @@ export function analyzeTop4Qualification(
     ? computePointsTable(teams, leagueMatches, config, { tieBreakMatches })
     : leagueOnlyStandings;
 
-  // Mathematical Top-4 reachability per participant based on remaining regular league fixtures
-  const remainingByTeam = new Map<string, number>();
-  playableLeague.forEach((m) => {
+  // Mathematical Top-4 reachability per participant based on remaining regular league & unresolved BYE fixtures
+  const remainingRealByTeam = new Map<string, number>();
+  const remainingByeByTeam = new Map<string, number>();
+  leagueMatches.forEach((m) => {
     if (m.status === 'Completed' || m.status === 'Cancelled') return;
+    if (m.isBye) {
+      const { participantId } = getByeParticipantInfo(m);
+      if (participantId) {
+        remainingByeByTeam.set(
+          participantId,
+          (remainingByeByTeam.get(participantId) || 0) + 1
+        );
+      }
+      return;
+    }
     if (m.homeTeamId) {
-      remainingByTeam.set(m.homeTeamId, (remainingByTeam.get(m.homeTeamId) || 0) + 1);
+      remainingRealByTeam.set(
+        m.homeTeamId,
+        (remainingRealByTeam.get(m.homeTeamId) || 0) + 1
+      );
     }
     if (m.awayTeamId) {
-      remainingByTeam.set(m.awayTeamId, (remainingByTeam.get(m.awayTeamId) || 0) + 1);
+      remainingRealByTeam.set(
+        m.awayTeamId,
+        (remainingRealByTeam.get(m.awayTeamId) || 0) + 1
+      );
     }
   });
 
@@ -658,14 +766,18 @@ export function analyzeTop4Qualification(
     config.pointRules.draw,
     config.pointRules.loss
   );
+  const maxByeGain = Math.max(config.pointRules.win, config.pointRules.loss);
+  const minByeGain = Math.min(config.pointRules.win, config.pointRules.loss);
 
   const mathMeta = baseStandings.map((row) => {
-    const remainingMatches = remainingByTeam.get(row.teamId) || 0;
+    const remReal = remainingRealByTeam.get(row.teamId) || 0;
+    const remBye = remainingByeByTeam.get(row.teamId) || 0;
+    const remainingMatches = remReal + remBye;
     const maxPossiblePoints = Number(
-      (row.points + remainingMatches * maxWinGain).toFixed(2)
+      (row.points + remReal * maxWinGain + remBye * maxByeGain).toFixed(2)
     );
     const minGuaranteedPoints = Number(
-      (row.points + remainingMatches * minPointGain).toFixed(2)
+      (row.points + remReal * minPointGain + remBye * minByeGain).toFixed(2)
     );
     return {
       teamId: row.teamId,
@@ -924,8 +1036,10 @@ export function analyzeTop4Qualification(
 
   return {
     allLeagueCompleted,
-    playableLeagueCount: playableLeague.length,
-    completedLeagueCount: completedLeague.length,
+    playableLeagueCount: statDenominator.length,
+    completedLeagueCount: statCompleted.length,
+    byeTotalCount: byeLeagueMatches.length,
+    byeCompletedCount: completedByeLeague.length,
     standings: annotatedStandings,
     tieGroups,
     blockingTieGroups,
@@ -1964,10 +2078,16 @@ export function computeTournamentProgress(workspace: TournamentWorkspace): {
   championName: string | null;
   runnerUpName: string | null;
 } {
-  const playableLeague = workspace.leagueMatches.filter((m) => !m.isBye);
-  const completedLeague = playableLeague.filter((m) => m.status === 'Completed');
+  const excludeByeFromPlayed = workspace.config.excludeByeFromPlayed !== false;
+  const statLeague = excludeByeFromPlayed
+    ? workspace.leagueMatches.filter((m) => !m.isBye)
+    : workspace.leagueMatches;
+  const completedStatLeague = statLeague.filter((m) => m.status === 'Completed');
   const allLeaguePlayed =
-    playableLeague.length > 0 && completedLeague.length === playableLeague.length;
+    workspace.leagueMatches.length > 0 &&
+    workspace.leagueMatches.every(
+      (m) => m.status === 'Completed' || m.status === 'Cancelled'
+    );
   const leagueDone = workspace.leagueCompletedConfirmed || allLeaguePlayed;
 
   const analysis =
@@ -2030,10 +2150,10 @@ export function computeTournamentProgress(workspace: TournamentWorkspace): {
     {
       id: 'league_stage',
       label: 'League Stage',
-      state: leagueDone ? 'completed' : playableLeague.length > 0 ? 'active' : 'pending',
+      state: leagueDone ? 'completed' : statLeague.length > 0 ? 'active' : 'pending',
       detail:
-        playableLeague.length > 0
-          ? `${completedLeague.length}/${playableLeague.length} Played${
+        statLeague.length > 0
+          ? `${completedStatLeague.length}/${statLeague.length} Played${
               workspace.leagueCompletedConfirmed ? ' · Confirmed' : ''
             }`
           : 'No league matches',
@@ -2125,21 +2245,38 @@ export function reconcileTournamentProgression(
     return noChange;
   }
 
-  const playableLeague = workspace.leagueMatches.filter((m) => !m.isBye);
-  if (playableLeague.length === 0) {
+  if (workspace.leagueMatches.length === 0) {
     return noChange;
   }
 
-  const allLeagueCompleted = playableLeague.every((m) => m.status === 'Completed');
+  const allLeagueCompleted = workspace.leagueMatches.every(
+    (m) => m.status === 'Completed' || m.status === 'Cancelled'
+  );
   const leagueReady = allLeagueCompleted || workspace.leagueCompletedConfirmed;
 
+  const hasPlayedKnockout = workspace.knockoutMatches.some(
+    (m) =>
+      !m.isBye &&
+      (m.status === 'Completed' || m.homeScore !== null || m.awayScore !== null)
+  );
+
   if (!leagueReady) {
-    if (!workspace.top4Finalized) return noChange;
+    const shouldClearStalePlayoff =
+      !hasPlayedKnockout &&
+      workspace.knockoutFormat === 'top4_playoff' &&
+      workspace.knockoutMatches.length > 0;
+
+    if (!workspace.top4Finalized && !shouldClearStalePlayoff) {
+      return noChange;
+    }
+
     return {
       ...noChange,
       workspace: {
         ...workspace,
         top4Finalized: false,
+        knockoutMatches: shouldClearStalePlayoff ? [] : workspace.knockoutMatches,
+        updatedAt: new Date().toISOString(),
       },
     };
   }
@@ -2155,12 +2292,6 @@ export function reconcileTournamentProgression(
       countTieBreakInLeague: workspace.countTieBreakInLeague,
       top4Finalized: workspace.top4Finalized,
     }
-  );
-
-  const hasPlayedKnockout = workspace.knockoutMatches.some(
-    (m) =>
-      !m.isBye &&
-      (m.status === 'Completed' || m.homeScore !== null || m.awayScore !== null)
   );
 
   if (analysis.hasBlockingTie) {

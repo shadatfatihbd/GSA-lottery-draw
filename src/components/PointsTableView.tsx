@@ -197,6 +197,13 @@ export function PointsTableView({
     [allowDraws, overallStandings]
   );
 
+  const showByeCol = useMemo(
+    () =>
+      leagueMatches.some((m) => Boolean(m.isBye)) ||
+      overallStandings.some((r) => (r.byeWins || 0) + (r.byeLosses || 0) > 0),
+    [leagueMatches, overallStandings]
+  );
+
   const top4Rows = useMemo(() => overallStandings.slice(0, 4), [overallStandings]);
   const canLaunchTop4 = analysis.canFinalizeTop4;
 
@@ -548,24 +555,41 @@ export function PointsTableView({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.07]">
-              <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={allowDraws}
-                  onChange={(e) =>
-                    onUpdateConfig({
-                      ...config,
-                      allowDraws: e.target.checked,
-                      pointRules: {
-                        ...config.pointRules,
-                        draw: e.target.checked ? config.pointRules.draw || 1 : 0,
-                      },
-                    })
-                  }
-                  className="h-4 w-4 accent-[#D4AF37]"
-                />
-                <span>Allow Drawn Matches in League Stage</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowDraws}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        ...config,
+                        allowDraws: e.target.checked,
+                        pointRules: {
+                          ...config.pointRules,
+                          draw: e.target.checked ? config.pointRules.draw || 1 : 0,
+                        },
+                      })
+                    }
+                    className="h-4 w-4 accent-[#D4AF37]"
+                  />
+                  <span>Allow Drawn Matches in League Stage</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.excludeByeFromPlayed !== false}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        ...config,
+                        excludeByeFromPlayed: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-[#D4AF37]"
+                  />
+                  <span>Exclude BYE from Real Played Matches (MP)</span>
+                </label>
+              </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-slate-400">Stat Labels:</span>
@@ -687,9 +711,16 @@ export function PointsTableView({
               1st & 2nd qualify for Qualifier 1 · 3rd & 4th qualify for Eliminator. Equal-point ties affecting Top 4 qualification automatically trigger Tie-Break matches; mathematically eliminated teams below Top 4 are ranked by regular league rules.
             </p>
           </div>
-          <span className="font-mono text-xs text-slate-300 shrink-0 tabular-nums">
-            League Matches: {analysis.completedLeagueCount}/{analysis.playableLeagueCount} Completed
-          </span>
+          <div className="text-right shrink-0">
+            <div className="font-mono text-xs text-slate-300 tabular-nums">
+              League Matches: {analysis.completedLeagueCount}/{analysis.playableLeagueCount} Completed
+            </div>
+            {analysis.byeTotalCount > 0 && (
+              <div className="font-mono text-[11px] text-sky-300 tabular-nums">
+                BYE Fixtures: {analysis.byeCompletedCount}/{analysis.byeTotalCount} Settled
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Exact Top 4 Qualification Allocation Cards */}
@@ -1200,6 +1231,14 @@ export function PointsTableView({
                     <th className="py-3 px-3 text-right">W</th>
                     {showDrawsCol && <th className="py-3 px-3 text-right">D</th>}
                     <th className="py-3 px-3 text-right">L</th>
+                    {showByeCol && (
+                      <th
+                        className="py-3 px-3 text-right text-sky-300"
+                        title="BYE Fixture Win/Loss Results"
+                      >
+                        BYE
+                      </th>
+                    )}
                     <th className="py-3 px-3 text-right" title={statLabels.forFull}>
                       {statLabels.forShort}
                     </th>
@@ -1274,6 +1313,19 @@ export function PointsTableView({
                         <td className="py-3 px-3 text-right font-mono text-red-300 tabular-nums">
                           {row.losses}
                         </td>
+                        {showByeCol && (
+                          <td className="py-3 px-3 text-right font-mono text-xs tabular-nums">
+                            {(row.byeWins || 0) > 0 || (row.byeLosses || 0) > 0 ? (
+                              <span className="text-sky-300">
+                                {row.byeWins ? `${row.byeWins}W` : ''}
+                                {row.byeWins && row.byeLosses ? ' / ' : ''}
+                                {row.byeLosses ? `${row.byeLosses}L` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-slate-600">-</span>
+                            )}
+                          </td>
+                        )}
                         <td className="py-3 px-3 text-right font-mono text-slate-300 tabular-nums">
                           {row.gf}
                         </td>

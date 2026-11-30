@@ -105,6 +105,9 @@ export function AdminSettingsModal({
     fixtureConfig.allowDraws ??
       inferGamePresetFromSportName(fixtureConfig.sportName).allowDraws
   );
+  const [excludeByeFromPlayed, setExcludeByeFromPlayed] = useState<boolean>(
+    fixtureConfig.excludeByeFromPlayed !== false
+  );
   const [winPts, setWinPts] = useState(fixtureConfig.pointRules.win);
   const [drawPts, setDrawPts] = useState(fixtureConfig.pointRules.draw);
   const [lossPts, setLossPts] = useState(fixtureConfig.pointRules.loss);
@@ -133,6 +136,7 @@ export function AdminSettingsModal({
       fixtureConfig.allowDraws ??
         inferGamePresetFromSportName(fixtureConfig.sportName).allowDraws
     );
+    setExcludeByeFromPlayed(fixtureConfig.excludeByeFromPlayed !== false);
     setWinPts(fixtureConfig.pointRules.win);
     setDrawPts(fixtureConfig.pointRules.draw);
     setLossPts(fixtureConfig.pointRules.loss);
@@ -215,6 +219,7 @@ export function AdminSettingsModal({
       sportName: resolvedSport,
       gamePresetId: preset.id,
       allowDraws,
+      excludeByeFromPlayed,
       statLabels:
         resolvedSport === fixtureConfig.sportName && fixtureConfig.statLabels
           ? fixtureConfig.statLabels
@@ -440,18 +445,29 @@ export function AdminSettingsModal({
                 <div className="text-xs font-semibold text-[#F5D76E]">
                   Points Table & Playoff Defaults
                 </div>
-                <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={allowDraws}
-                    onChange={(e) => {
-                      setAllowDraws(e.target.checked);
-                      if (!e.target.checked) setDrawPts(0);
-                    }}
-                    className="h-3.5 w-3.5 accent-[#D4AF37]"
-                  />
-                  <span>Allow Draws in League</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowDraws}
+                      onChange={(e) => {
+                        setAllowDraws(e.target.checked);
+                        if (!e.target.checked) setDrawPts(0);
+                      }}
+                      className="h-3.5 w-3.5 accent-[#D4AF37]"
+                    />
+                    <span>Allow Draws in League</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={excludeByeFromPlayed}
+                      onChange={(e) => setExcludeByeFromPlayed(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#D4AF37]"
+                    />
+                    <span>Exclude BYE from Played (MP)</span>
+                  </label>
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-3 text-xs">
                 <div>

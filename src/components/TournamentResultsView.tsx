@@ -97,19 +97,20 @@ export function TournamentResultsView({
   const podium = useMemo(() => getPodiumFromWorkspace(workspace), [workspace]);
 
   const stats = useMemo(() => {
-    const allMatches = [
+    const excludeBye = workspace.config.excludeByeFromPlayed !== false;
+    const rawMatches = [
       ...workspace.leagueMatches,
       ...(workspace.tieBreakMatches || []),
       ...workspace.knockoutMatches,
-    ].filter((m) => !m.isBye);
-    const completed = allMatches.filter((m) => m.status === 'Completed');
-    const goals = completed.reduce(
-      (sum, m) => sum + (m.homeScore || 0) + (m.awayScore || 0),
-      0
-    );
+    ];
+    const countedMatches = excludeBye ? rawMatches.filter((m) => !m.isBye) : rawMatches;
+    const completed = countedMatches.filter((m) => m.status === 'Completed');
+    const goals = completed
+      .filter((m) => !m.isBye)
+      .reduce((sum, m) => sum + (m.homeScore || 0) + (m.awayScore || 0), 0);
     return {
       totalTeams: workspace.teams.length,
-      totalMatches: allMatches.length,
+      totalMatches: countedMatches.length,
       completedMatches: completed.length,
       totalGoals: Number(goals.toFixed(2)),
     };

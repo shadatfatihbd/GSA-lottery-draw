@@ -6,6 +6,7 @@ import {
   PointsRow,
   TournamentWorkspace,
 } from '../types/tournamentSystem';
+import { getByeParticipantInfo, resolveByeOutcome } from './fixtureEngine';
 
 const CREDIT_LINE =
   'ECC Sports Tournament Management (Elite Control Community)  |  Hosted by Ghopkhali Sports Arena  |  Website Design, PDF & Image Credit: Shadat Fatih';
@@ -539,20 +540,22 @@ export function exportFixturePdf(config: FixtureConfig, matches: FixtureMatch[])
       doc.setFontSize(7.2);
       doc.text(`${m.date} ${m.time}`, margin + 3.5, y + 9.2);
 
-      // Center matchup
-      const scoreText =
-        m.isBye
-          ? 'BYE'
-          : m.status === 'Completed' && m.homeScore !== null && m.awayScore !== null
-          ? `${m.homeScore}  -  ${m.awayScore}`
-          : 'vs';
+      // Center matchup (BYE always formatted as Participant vs BYE)
+      const byeOutcome = m.isBye ? resolveByeOutcome(m) : null;
+      const homeLabel = m.isBye ? getByeParticipantInfo(m).participantName : m.homeTeamName;
+      const awayLabel = m.isBye ? 'BYE' : m.awayTeamName;
+      const scoreText = m.isBye
+        ? 'vs'
+        : m.status === 'Completed' && m.homeScore !== null && m.awayScore !== null
+        ? `${m.homeScore}  -  ${m.awayScore}`
+        : 'vs';
 
       const centerX = margin + contentW * 0.52;
       doc.setTextColor(15, 23, 42);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.text(
-        doc.splitTextToSize(m.homeTeamName, 44)[0] || m.homeTeamName,
+        doc.splitTextToSize(homeLabel, 44)[0] || homeLabel,
         centerX - 10,
         y + 6.8,
         { align: 'right' }
@@ -563,7 +566,7 @@ export function exportFixturePdf(config: FixtureConfig, matches: FixtureMatch[])
 
       doc.setTextColor(15, 23, 42);
       doc.text(
-        doc.splitTextToSize(m.awayTeamName, 44)[0] || m.awayTeamName,
+        doc.splitTextToSize(awayLabel, 44)[0] || awayLabel,
         centerX + 10,
         y + 6.8,
         { align: 'left' }
@@ -577,7 +580,14 @@ export function exportFixturePdf(config: FixtureConfig, matches: FixtureMatch[])
         align: 'right',
       });
       doc.setFont('helvetica', 'bold');
-      doc.text(m.status.toUpperCase(), margin + contentW - 3, y + 9.2, { align: 'right' });
+      const statusText = m.isBye
+        ? byeOutcome === 'win'
+          ? 'BYE · WIN'
+          : byeOutcome === 'loss'
+          ? 'BYE · LOST'
+          : 'BYE · SCHEDULED'
+        : m.status.toUpperCase();
+      doc.text(statusText, margin + contentW - 3, y + 9.2, { align: 'right' });
 
       y += 12.8;
     });
@@ -650,19 +660,21 @@ export function exportFixturePng(config: FixtureConfig, matches: FixtureMatch[])
       ctx.font = '500 19px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(truncateCtx(ctx, m.roundLabel, 260), padX + 26, y + 66);
 
-      // Center: Home vs Away
+      // Center: Home vs Away (BYE normalized to Participant vs BYE)
+      const byeOutcome = m.isBye ? resolveByeOutcome(m) : null;
+      const homeLabel = m.isBye ? getByeParticipantInfo(m).participantName : m.homeTeamName;
+      const awayLabel = m.isBye ? 'BYE' : m.awayTeamName;
       const centerX = padX + contentW * 0.55;
-      const scoreText =
-        m.isBye
-          ? 'BYE'
-          : m.status === 'Completed' && m.homeScore !== null && m.awayScore !== null
-          ? `${m.homeScore}  :  ${m.awayScore}`
-          : 'VS';
+      const scoreText = m.isBye
+        ? 'VS'
+        : m.status === 'Completed' && m.homeScore !== null && m.awayScore !== null
+        ? `${m.homeScore}  :  ${m.awayScore}`
+        : 'VS';
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 27px "Outfit", sans-serif';
-      ctx.fillText(truncateCtx(ctx, m.homeTeamName, 390), centerX - 70, y + 52);
+      ctx.fillText(truncateCtx(ctx, homeLabel, 390), centerX - 70, y + 52);
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#F5D76E';
@@ -670,9 +682,9 @@ export function exportFixturePng(config: FixtureConfig, matches: FixtureMatch[])
       ctx.fillText(scoreText, centerX, y + 52);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = m.isBye ? '#38BDF8' : '#FFFFFF';
       ctx.font = '700 27px "Outfit", sans-serif';
-      ctx.fillText(truncateCtx(ctx, m.awayTeamName, 390), centerX + 70, y + 52);
+      ctx.fillText(truncateCtx(ctx, awayLabel, 390), centerX + 70, y + 52);
 
       // Right: Date/Time + Venue + Status
       ctx.textAlign = 'right';
@@ -680,10 +692,24 @@ export function exportFixturePng(config: FixtureConfig, matches: FixtureMatch[])
       ctx.font = '600 20px "JetBrains Mono", monospace';
       ctx.fillText(`${m.date} · ${m.time}`, padX + contentW - 26, y + 36);
 
-      ctx.fillStyle = m.status === 'Completed' ? '#34D399' : '#94A3B8';
+      const statusBadge = m.isBye
+        ? byeOutcome === 'win'
+          ? 'BYE · WIN'
+          : byeOutcome === 'loss'
+          ? 'BYE · LOST'
+          : 'BYE · SCHEDULED'
+        : m.status.toUpperCase();
+      ctx.fillStyle =
+        byeOutcome === 'win'
+          ? '#34D399'
+          : byeOutcome === 'loss'
+          ? '#FB7185'
+          : m.status === 'Completed'
+          ? '#34D399'
+          : '#94A3B8';
       ctx.font = '600 19px "Plus Jakarta Sans", sans-serif';
       ctx.fillText(
-        `${truncateCtx(ctx, m.venue, 210)} · ${m.status.toUpperCase()}`,
+        `${truncateCtx(ctx, m.venue, 210)} · ${statusBadge}`,
         padX + contentW - 26,
         y + 66
       );
@@ -711,6 +737,15 @@ export function formatFixtureText(config: FixtureConfig, matches: FixtureMatch[]
     if (m.roundLabel !== currentRound) {
       currentRound = m.roundLabel;
       lines.push(`*${currentRound}*`);
+    }
+    if (m.isBye) {
+      const info = getByeParticipantInfo(m);
+      const outcome = resolveByeOutcome(m);
+      const tag = outcome === 'win' ? 'BYE - WIN' : outcome === 'loss' ? 'BYE - LOST' : m.status;
+      lines.push(
+        `${m.matchCode}: ${info.participantName} vs BYE (${m.date} ${m.time}, ${m.venue}) [${tag}]`
+      );
+      return;
     }
     const score =
       m.status === 'Completed' && m.homeScore !== null && m.awayScore !== null

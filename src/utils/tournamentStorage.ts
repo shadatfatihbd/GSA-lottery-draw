@@ -22,6 +22,7 @@ export function createDefaultFixtureConfig(
     gamePresetId: preset.id,
     participantMode: 'teams',
     allowDraws: preset.allowDraws,
+    excludeByeFromPlayed: true,
     statLabels: { ...preset.statLabels },
     fixtureFormat: 'single_round_robin',
     matchFormat: preset.defaultMatchFormat,

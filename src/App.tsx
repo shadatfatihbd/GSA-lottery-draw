@@ -607,11 +607,18 @@ export default function App() {
 
   const handleUpdateMatch = (matchId: string, patch: Partial<FixtureMatch>) => {
     if (!isAdmin) return;
+    const reopenedLeagueMatch =
+      patch.status !== undefined &&
+      patch.status !== 'Completed' &&
+      patch.status !== 'Cancelled';
     const draftWorkspace: TournamentWorkspace = {
       ...workspace,
       leagueMatches: workspace.leagueMatches.map((m) =>
         m.id === matchId ? { ...m, ...patch } : m
       ),
+      leagueCompletedConfirmed: reopenedLeagueMatch
+        ? false
+        : workspace.leagueCompletedConfirmed,
       top4Finalized: false,
       updatedAt: new Date().toISOString(),
     };
@@ -1129,7 +1136,12 @@ export default function App() {
         hasDraw={Boolean(currentDraw)}
         isDrawing={isDrawing}
         historyCount={history.length}
-        matchesCount={workspace.leagueMatches.filter((m) => !m.isBye).length}
+        matchesCount={
+          workspace.config.excludeByeFromPlayed === false
+            ? workspace.leagueMatches.length
+            : workspace.leagueMatches.filter((m) => !m.isBye).length ||
+              workspace.leagueMatches.length
+        }
         knockoutCount={workspace.knockoutMatches.filter((m) => !m.isBye).length}
         announcementsCount={announcements.length}
         isAdmin={isAdmin}

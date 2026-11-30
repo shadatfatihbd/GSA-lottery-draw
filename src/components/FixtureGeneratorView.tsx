@@ -1658,7 +1658,7 @@ export function FixtureGeneratorView({
                   {previewDraft.payload.config.tournamentName} — Review Generated Schedule
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  All playable matches start as <span className="text-emerald-300 font-semibold">Scheduled</span> with empty scores. Verify pairings before publishing.
+                  All playable matches and BYE fixtures start as <span className="text-emerald-300 font-semibold">Scheduled</span>. Verify pairings before publishing.
                 </p>
               </div>
               <button
@@ -1684,8 +1684,8 @@ export function FixtureGeneratorView({
                 </span>
                 {previewDraft.totalByes > 0 && (
                   <span className="text-slate-400">
-                    <strong className="font-mono text-slate-200">{previewDraft.totalByes}</strong>{' '}
-                    BYE Slot{previewDraft.totalByes === 1 ? '' : 's'} (Odd Count)
+                    <strong className="font-mono text-sky-300">{previewDraft.totalByes}</strong>{' '}
+                    BYE Fixture{previewDraft.totalByes === 1 ? '' : 's'} (WIN/LOST in Results)
                   </span>
                 )}
               </div>
@@ -1736,7 +1736,7 @@ export function FixtureGeneratorView({
                           style={{ animationDelay: `${delayMs}ms` }}
                           className={`animate-page-enter rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs ${
                             m.isBye
-                              ? 'border-white/[0.06] bg-white/[0.02] text-slate-400'
+                              ? 'border-sky-500/25 bg-sky-500/[0.04] text-slate-300'
                               : 'border-white/[0.1] bg-black/40 text-white'
                           }`}
                         >
@@ -1760,11 +1760,11 @@ export function FixtureGeneratorView({
                           <span
                             className={`px-2 py-0.5 rounded-md border font-mono text-[10px] shrink-0 ${
                               m.isBye
-                                ? 'border-slate-600/50 text-slate-400'
+                                ? 'border-sky-400/35 bg-sky-500/10 text-sky-300'
                                 : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
                             }`}
                           >
-                            {m.isBye ? 'BYE' : 'Scheduled'}
+                            {m.isBye ? 'BYE Fixture' : 'Scheduled'}
                           </span>
                         </div>
                       );

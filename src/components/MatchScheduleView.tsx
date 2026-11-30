@@ -19,11 +19,13 @@ import {
   inferGamePresetFromSportName,
 } from '../constants/gamePresets';
 import {
+  ByeResult,
   FixtureConfig,
   FixtureMatch,
   MatchStatus,
   TournamentGroup,
 } from '../types/tournamentSystem';
+import { getByeParticipantInfo, resolveByeOutcome } from '../utils/fixtureEngine';
 import { copyToClipboard } from '../utils/shareUtils';
 import {
   exportFixturePdf,
@@ -85,6 +87,7 @@ export function MatchScheduleView({
   const [scoreNotice, setScoreNotice] = useState<string | null>(null);
 
   const [editingMetaId, setEditingMetaId] = useState<string | null>(null);
+  const [openByeResultsId, setOpenByeResultsId] = useState<string | null>(null);
   const [scoreDrafts, setScoreDrafts] = useState<
     Record<
       string,
@@ -141,11 +144,64 @@ export function MatchScheduleView({
     });
   }, [matches, filterRound, filterGroup, filterStatus]);
 
+  const excludeByeFromPlayed = config.excludeByeFromPlayed !== false;
+  const statMatches = useMemo(
+    () => (excludeByeFromPlayed ? matches.filter((m) => !m.isBye) : matches),
+    [matches, excludeByeFromPlayed]
+  );
   const completedCount = useMemo(
-    () => matches.filter((m) => m.status === 'Completed' && !m.isBye).length,
+    () => statMatches.filter((m) => m.status === 'Completed').length,
+    [statMatches]
+  );
+  const playableCount = statMatches.length;
+  const byeMatchesCount = useMemo(
+    () => matches.filter((m) => Boolean(m.isBye)).length,
     [matches]
   );
-  const playableCount = useMemo(() => matches.filter((m) => !m.isBye).length, [matches]);
+  const byeCompletedCount = useMemo(
+    () => matches.filter((m) => Boolean(m.isBye) && m.status === 'Completed').length,
+    [matches]
+  );
+
+  const handleSelectByeResult = (m: FixtureMatch, outcome: ByeResult) => {
+    if (!isAdmin) return;
+    setScoreNotice(null);
+    const { participantId, participantName, participantLogoUrl } = getByeParticipantInfo(m);
+    onUpdateMatch(m.id, {
+      homeTeamId: participantId,
+      homeTeamName: participantName,
+      homeLogoUrl: participantLogoUrl,
+      awayTeamId: null,
+      awayTeamName: 'BYE',
+      awayLogoUrl: undefined,
+      homeScore: null,
+      awayScore: null,
+      byeResult: outcome,
+      winnerTeamId: outcome === 'win' ? participantId : null,
+      status: 'Completed',
+    });
+    setOpenByeResultsId(null);
+  };
+
+  const handleResetByeResult = (m: FixtureMatch) => {
+    if (!isAdmin) return;
+    setScoreNotice(null);
+    const { participantId, participantName, participantLogoUrl } = getByeParticipantInfo(m);
+    onUpdateMatch(m.id, {
+      homeTeamId: participantId,
+      homeTeamName: participantName,
+      homeLogoUrl: participantLogoUrl,
+      awayTeamId: null,
+      awayTeamName: 'BYE',
+      awayLogoUrl: undefined,
+      homeScore: null,
+      awayScore: null,
+      byeResult: null,
+      winnerTeamId: null,
+      status: 'Scheduled',
+    });
+    setOpenByeResultsId(null);
+  };
 
   const getDraft = (m: FixtureMatch) => {
     return (
@@ -364,6 +420,11 @@ export function MatchScheduleView({
               <div className="font-mono text-sm font-bold text-[#F5D76E] tabular-nums">
                 {completedCount} / {playableCount}
               </div>
+              {byeMatchesCount > 0 && excludeByeFromPlayed && (
+                <div className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  BYE: {byeCompletedCount}/{byeMatchesCount}
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -611,12 +672,17 @@ export function MatchScheduleView({
                       </div>
 
                       <div className="flex items-center gap-2">
+                        {m.isBye && (
+                          <span className="px-2 py-0.5 rounded-lg border border-sky-400/35 bg-sky-500/10 text-[10px] font-mono font-bold text-sky-300">
+                            BYE FIXTURE
+                          </span>
+                        )}
                         <span
                           className={`px-2.5 py-0.5 rounded-lg border text-[11px] font-medium ${STATUS_COLOR[m.status]}`}
                         >
                           {m.status}
                         </span>
-                        {isAdmin && !m.isBye && (
+                        {isAdmin && (
                           <button
                             type="button"
                             onClick={() =>
@@ -656,14 +722,117 @@ export function MatchScheduleView({
                       </div>
                     )}
 
-                    {/* Main Matchup & Score Entry Row */}
+                    {/* Main Matchup & Score / BYE Results Row */}
                     {m.isBye ? (
-                      <div className="flex items-center justify-center gap-4 py-2 text-sm text-slate-300">
-                        <span className="font-bold text-white">{m.homeTeamName}</span>
-                        <span className="font-mono text-xs text-[#D4AF37]">vs</span>
-                        <span className="font-bold text-white">{m.awayTeamName}</span>
-                        <span className="text-xs text-slate-500 font-mono">· Auto BYE</span>
-                      </div>
+                      (() => {
+                        const { participantName } = getByeParticipantInfo(m);
+                        const byeOutcome = resolveByeOutcome(m);
+                        const isResultsOpen = openByeResultsId === m.id;
+                        return (
+                          <div className="space-y-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                              <div className="flex items-center gap-2.5 flex-wrap">
+                                <span
+                                  className={`text-sm sm:text-base font-bold ${
+                                    byeOutcome === 'win'
+                                      ? 'text-[#F5D76E]'
+                                      : byeOutcome === 'loss'
+                                      ? 'text-red-300'
+                                      : 'text-white'
+                                  }`}
+                                >
+                                  {participantName}
+                                </span>
+                                <span className="font-mono text-xs text-[#D4AF37]">vs</span>
+                                <span className="px-2.5 py-0.5 rounded-lg border border-white/15 bg-white/[0.04] font-mono text-xs font-bold text-slate-300">
+                                  BYE
+                                </span>
+
+                                {byeOutcome === 'win' ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 font-mono text-[11px] font-bold text-emerald-300">
+                                    WIN (+{config.pointRules.win} pts)
+                                  </span>
+                                ) : byeOutcome === 'loss' ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-red-500/45 bg-red-500/15 font-mono text-[11px] font-bold text-red-300">
+                                    LOST (+{config.pointRules.loss} pts)
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg border border-white/10 bg-black/30 font-mono text-[11px] text-slate-400">
+                                    Awaiting Result
+                                  </span>
+                                )}
+                              </div>
+
+                              {isAdmin && (
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOpenByeResultsId(isResultsOpen ? null : m.id)
+                                    }
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-[0.98] ${
+                                      isResultsOpen
+                                        ? 'border border-[#D4AF37]/60 bg-[#D4AF37]/20 text-[#F5D76E]'
+                                        : 'bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E]'
+                                    }`}
+                                  >
+                                    <span>Results</span>
+                                  </button>
+
+                                  {byeOutcome !== null && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResetByeResult(m)}
+                                      title="Reset BYE Result"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
+                                    >
+                                      <RotateCcw size={12} />
+                                      <span>Reset</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {isAdmin && isResultsOpen && (
+                              <div className="apple-subcard rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 border border-[#D4AF37]/30">
+                                <div className="text-xs text-slate-300">
+                                  Select official BYE result for{' '}
+                                  <strong className="text-white">{participantName}</strong>{' '}
+                                  <span className="text-slate-400">
+                                    (updates fixture &amp; standings immediately):
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectByeResult(m, 'win')}
+                                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] ${
+                                      byeOutcome === 'win'
+                                        ? 'border-emerald-400 bg-emerald-500 text-[#05070E]'
+                                        : 'border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200'
+                                    }`}
+                                  >
+                                    <Check size={13} />
+                                    <span>WIN (+{config.pointRules.win} pts)</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectByeResult(m, 'loss')}
+                                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-[0.98] ${
+                                      byeOutcome === 'loss'
+                                        ? 'border-red-400 bg-red-500 text-white'
+                                        : 'border-red-500/45 bg-red-500/15 hover:bg-red-500/25 text-red-200'
+                                    }`}
+                                  >
+                                    <span>LOST (+{config.pointRules.loss} pts)</span>
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()
                     ) : (
                       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                         <div className="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
