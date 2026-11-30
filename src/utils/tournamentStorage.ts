@@ -1,3 +1,4 @@
+import { inferGamePresetFromSportName } from '../constants/gamePresets';
 import {
   FixtureConfig,
   TournamentArchiveEntry,
@@ -14,12 +15,17 @@ export function createDefaultFixtureConfig(
   sportName = 'Football'
 ): FixtureConfig {
   const today = new Date().toISOString().split('T')[0];
+  const preset = inferGamePresetFromSportName(sportName);
   return {
     tournamentName,
     sportName,
+    gamePresetId: preset.id,
+    participantMode: 'teams',
+    allowDraws: preset.allowDraws,
+    statLabels: { ...preset.statLabels },
     fixtureFormat: 'single_round_robin',
-    matchFormat: 'Standard Match',
-    matchDuration: '90 min',
+    matchFormat: preset.defaultMatchFormat,
+    matchDuration: preset.defaultMatchDuration,
     defaultVenue: 'Ghopkhali Sports Arena',
     startDate: today,
     startTime: '15:00',
@@ -30,9 +36,9 @@ export function createDefaultFixtureConfig(
     groupDistribution: 'balanced',
     reverseSecondLeg: true,
     includeThirdPlace: true,
-    pointRules: { win: 3, draw: 1, loss: 0 },
-    tieBreakRule: 'points_gd_gf_wins',
-    defaultTieResolution: 'Penalty Shootout',
+    pointRules: { ...preset.defaultPointRules },
+    tieBreakRule: preset.recommendedTieBreakRule,
+    defaultTieResolution: preset.defaultTieResolution,
   };
 }
 
@@ -45,6 +51,10 @@ export function createDefaultWorkspace(
     teams: [],
     groups: [],
     leagueMatches: [],
+    tieBreakMatches: [],
+    tieBreakFormat: 'single',
+    countTieBreakInLeague: false,
+    top4Finalized: false,
     leagueCompletedConfirmed: false,
     knockoutMatches: [],
     knockoutFormat: 'top4_playoff',
@@ -67,6 +77,10 @@ export function loadTournamentWorkspace(): TournamentWorkspace {
       teams: Array.isArray(parsed.teams) ? parsed.teams : [],
       groups: Array.isArray(parsed.groups) ? parsed.groups : [],
       leagueMatches: Array.isArray(parsed.leagueMatches) ? parsed.leagueMatches : [],
+      tieBreakMatches: Array.isArray(parsed.tieBreakMatches) ? parsed.tieBreakMatches : [],
+      tieBreakFormat: parsed.tieBreakFormat === 'two_match' ? 'two_match' : 'single',
+      countTieBreakInLeague: Boolean(parsed.countTieBreakInLeague),
+      top4Finalized: Boolean(parsed.top4Finalized),
       leagueCompletedConfirmed: Boolean(parsed.leagueCompletedConfirmed),
       knockoutMatches: Array.isArray(parsed.knockoutMatches) ? parsed.knockoutMatches : [],
     };

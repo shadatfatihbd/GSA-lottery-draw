@@ -1,4 +1,7 @@
 export type SportCategory =
+  | 'eSports Ludo'
+  | 'Carrom'
+  | 'Chess'
   | 'Football'
   | 'Cricket'
   | 'Badminton'

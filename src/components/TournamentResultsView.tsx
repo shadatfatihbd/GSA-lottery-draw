@@ -9,12 +9,13 @@ import {
   Trash2,
   Trophy,
 } from 'lucide-react';
+import { getEffectiveStatLabels } from '../constants/gamePresets';
 import {
   TournamentArchiveEntry,
   TournamentStageStep,
   TournamentWorkspace,
 } from '../types/tournamentSystem';
-import { computePointsTable } from '../utils/fixtureEngine';
+import { analyzeTop4Qualification, computePointsTable } from '../utils/fixtureEngine';
 import { copyToClipboard } from '../utils/shareUtils';
 import {
   exportBracketPdf,
@@ -50,8 +51,19 @@ export function TournamentResultsView({
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const statLabels = useMemo(
+    () =>
+      getEffectiveStatLabels(
+        workspace.config.sportName,
+        workspace.config.gamePresetId,
+        workspace.config.statLabels
+      ),
+    [workspace.config.sportName, workspace.config.gamePresetId, workspace.config.statLabels]
+  );
+
   const tables: NamedPointsTable[] = useMemo(() => {
     if (workspace.teams.length === 0) return [];
+    const tbMatches = workspace.tieBreakMatches || [];
     if (workspace.groups.length > 0) {
       return workspace.groups.map((g) => ({
         title: g.name,
@@ -59,15 +71,25 @@ export function TournamentResultsView({
           groupId: g.id,
           groupName: g.name,
           qualifyCount: workspace.config.qualifyPerGroup,
+          tieBreakMatches: workspace.countTieBreakInLeague ? tbMatches : undefined,
         }),
       }));
     }
+    const analysis = analyzeTop4Qualification(
+      workspace.teams,
+      workspace.leagueMatches,
+      tbMatches,
+      workspace.config,
+      {
+        leagueCompletedConfirmed: workspace.leagueCompletedConfirmed,
+        countTieBreakInLeague: workspace.countTieBreakInLeague,
+        top4Finalized: workspace.top4Finalized,
+      }
+    );
     return [
       {
         title: 'Overall Standings',
-        rows: computePointsTable(workspace.teams, workspace.leagueMatches, workspace.config, {
-          top4Labels: true,
-        }),
+        rows: analysis.standings,
       },
     ];
   }, [workspace]);
@@ -75,9 +97,11 @@ export function TournamentResultsView({
   const podium = useMemo(() => getPodiumFromWorkspace(workspace), [workspace]);
 
   const stats = useMemo(() => {
-    const allMatches = [...workspace.leagueMatches, ...workspace.knockoutMatches].filter(
-      (m) => !m.isBye
-    );
+    const allMatches = [
+      ...workspace.leagueMatches,
+      ...(workspace.tieBreakMatches || []),
+      ...workspace.knockoutMatches,
+    ].filter((m) => !m.isBye);
     const completed = allMatches.filter((m) => m.status === 'Completed');
     const goals = completed.reduce(
       (sum, m) => sum + (m.homeScore || 0) + (m.awayScore || 0),
@@ -87,7 +111,7 @@ export function TournamentResultsView({
       totalTeams: workspace.teams.length,
       totalMatches: allMatches.length,
       completedMatches: completed.length,
-      totalGoals: goals,
+      totalGoals: Number(goals.toFixed(2)),
     };
   }, [workspace]);
 
@@ -191,7 +215,9 @@ export function TournamentResultsView({
         {/* Stat Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="apple-subcard rounded-xl p-3.5">
-            <div className="text-xs text-slate-400">Teams</div>
+            <div className="text-xs text-slate-400">
+              {workspace.config.participantMode === 'players' ? 'Players' : 'Teams'}
+            </div>
             <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
               {stats.totalTeams}
             </div>
@@ -203,7 +229,7 @@ export function TournamentResultsView({
             </div>
           </div>
           <div className="apple-subcard rounded-xl p-3.5">
-            <div className="text-xs text-slate-400">Goals / Points</div>
+            <div className="text-xs text-slate-400">Total {statLabels.scoreLabel}</div>
             <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
               {stats.totalGoals}
             </div>
@@ -314,7 +340,7 @@ export function TournamentResultsView({
                         {r.teamName}
                       </span>
                       <span className="font-mono font-semibold text-[#F5D76E] tabular-nums shrink-0">
-                        {r.points} pts · GD {r.gd > 0 ? `+${r.gd}` : r.gd}
+                        {r.points} pts · {statLabels.diffShort} {r.gd > 0 ? `+${r.gd}` : r.gd}
                       </span>
                     </div>
                   ))}

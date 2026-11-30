@@ -12,6 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_BOARD_MEMBERS } from '../constants/boardMembers';
+import {
+  getEffectiveStatLabels,
+  getTieBreakRuleLabel,
+  inferGamePresetFromSportName,
+} from '../constants/gamePresets';
 import { SPORT_CATEGORIES, TEAM_SIZE_OPTIONS } from '../constants/sports';
 import { SportCategory, TeamSize, TournamentConfig } from '../types/tournament';
 import {
@@ -96,6 +101,10 @@ export function AdminSettingsModal({
     lotteryConfig.playersPerTeam
   );
   const [defaultVenue, setDefaultVenue] = useState(fixtureConfig.defaultVenue);
+  const [allowDraws, setAllowDraws] = useState<boolean>(
+    fixtureConfig.allowDraws ??
+      inferGamePresetFromSportName(fixtureConfig.sportName).allowDraws
+  );
   const [winPts, setWinPts] = useState(fixtureConfig.pointRules.win);
   const [drawPts, setDrawPts] = useState(fixtureConfig.pointRules.draw);
   const [lossPts, setLossPts] = useState(fixtureConfig.pointRules.loss);
@@ -120,6 +129,10 @@ export function AdminSettingsModal({
     setCustomSportName(lotteryConfig.customSportName);
     setPlayersPerTeam(lotteryConfig.playersPerTeam);
     setDefaultVenue(fixtureConfig.defaultVenue);
+    setAllowDraws(
+      fixtureConfig.allowDraws ??
+        inferGamePresetFromSportName(fixtureConfig.sportName).allowDraws
+    );
     setWinPts(fixtureConfig.pointRules.win);
     setDrawPts(fixtureConfig.pointRules.draw);
     setLossPts(fixtureConfig.pointRules.loss);
@@ -185,6 +198,7 @@ export function AdminSettingsModal({
       sportCategory === 'Other'
         ? customSportName.trim() || 'Other Sport'
         : sportCategory;
+    const preset = inferGamePresetFromSportName(resolvedSport);
 
     const nextLottery: TournamentConfig = {
       ...lotteryConfig,
@@ -199,10 +213,16 @@ export function AdminSettingsModal({
       ...fixtureConfig,
       tournamentName: tournamentName.trim() || fixtureConfig.tournamentName,
       sportName: resolvedSport,
+      gamePresetId: preset.id,
+      allowDraws,
+      statLabels:
+        resolvedSport === fixtureConfig.sportName && fixtureConfig.statLabels
+          ? fixtureConfig.statLabels
+          : { ...preset.statLabels },
       defaultVenue: defaultVenue.trim() || 'Ghopkhali Sports Arena',
       pointRules: {
         win: Number.isFinite(winPts) ? winPts : 3,
-        draw: Number.isFinite(drawPts) ? drawPts : 1,
+        draw: allowDraws && Number.isFinite(drawPts) ? drawPts : 0,
         loss: Number.isFinite(lossPts) ? lossPts : 0,
       },
       tieBreakRule,
@@ -353,7 +373,17 @@ export function AdminSettingsModal({
                 </label>
                 <select
                   value={sportCategory}
-                  onChange={(e) => setSportCategory(e.target.value as SportCategory)}
+                  onChange={(e) => {
+                    const nextCat = e.target.value as SportCategory;
+                    setSportCategory(nextCat);
+                    const preset = inferGamePresetFromSportName(nextCat);
+                    setAllowDraws(preset.allowDraws);
+                    setWinPts(preset.defaultPointRules.win);
+                    setDrawPts(preset.defaultPointRules.draw);
+                    setLossPts(preset.defaultPointRules.loss);
+                    setTieBreakRule(preset.recommendedTieBreakRule);
+                    setDefaultTieResolution(preset.defaultTieResolution);
+                  }}
                   className="w-full min-h-[42px] rounded-xl border border-white/[0.1] bg-black/40 px-3.5 py-2 text-sm text-white focus:border-[#D4AF37]/80 focus:outline-none"
                 >
                   {SPORT_CATEGORIES.map((sp) => (
@@ -406,16 +436,31 @@ export function AdminSettingsModal({
             </div>
 
             <div className="apple-subcard rounded-xl p-4 space-y-3">
-              <div className="text-xs font-semibold text-[#F5D76E]">
-                Points Table & Playoff Defaults
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-[#F5D76E]">
+                  Points Table & Playoff Defaults
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowDraws}
+                    onChange={(e) => {
+                      setAllowDraws(e.target.checked);
+                      if (!e.target.checked) setDrawPts(0);
+                    }}
+                    className="h-3.5 w-3.5 accent-[#D4AF37]"
+                  />
+                  <span>Allow Draws in League</span>
+                </label>
               </div>
               <div className="grid grid-cols-3 gap-3 text-xs">
                 <div>
                   <label className="block text-slate-400 mb-1">Win Pts</label>
                   <input
                     type="number"
+                    step="any"
                     value={winPts}
-                    onChange={(e) => setWinPts(parseInt(e.target.value, 10) || 0)}
+                    onChange={(e) => setWinPts(parseFloat(e.target.value) || 0)}
                     className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-white font-mono"
                   />
                 </div>
@@ -423,17 +468,20 @@ export function AdminSettingsModal({
                   <label className="block text-slate-400 mb-1">Draw Pts</label>
                   <input
                     type="number"
-                    value={drawPts}
-                    onChange={(e) => setDrawPts(parseInt(e.target.value, 10) || 0)}
-                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-white font-mono"
+                    step="any"
+                    disabled={!allowDraws}
+                    value={allowDraws ? drawPts : 0}
+                    onChange={(e) => setDrawPts(parseFloat(e.target.value) || 0)}
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-white font-mono disabled:opacity-40"
                   />
                 </div>
                 <div>
                   <label className="block text-slate-400 mb-1">Loss Pts</label>
                   <input
                     type="number"
+                    step="any"
                     value={lossPts}
-                    onChange={(e) => setLossPts(parseInt(e.target.value, 10) || 0)}
+                    onChange={(e) => setLossPts(parseFloat(e.target.value) || 0)}
                     className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-white font-mono"
                   />
                 </div>
@@ -447,9 +495,24 @@ export function AdminSettingsModal({
                     onChange={(e) => setTieBreakRule(e.target.value as TieBreakRule)}
                     className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-white"
                   >
-                    <option value="points_gd_gf_wins">PTS → GD → GF → W</option>
-                    <option value="points_wins_gd_gf">PTS → W → GD → GF</option>
-                    <option value="points_gf_gd_wins">PTS → GF → GD → W</option>
+                    {(
+                      [
+                        'points_gd_gf_wins',
+                        'points_h2h_gd_wins',
+                        'points_h2h_wins_gd',
+                        'points_wins_gd_gf',
+                        'points_gf_gd_wins',
+                      ] as TieBreakRule[]
+                    ).map((rule) => (
+                      <option key={rule} value={rule}>
+                        {getTieBreakRuleLabel(
+                          rule,
+                          getEffectiveStatLabels(
+                            sportCategory === 'Other' ? customSportName : sportCategory
+                          )
+                        )}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>

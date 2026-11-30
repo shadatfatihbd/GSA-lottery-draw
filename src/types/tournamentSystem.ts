@@ -8,6 +8,17 @@ export type AppSection =
   | 'tournament_results'
   | 'announcements';
 
+export type GamePresetId =
+  | 'esports_ludo'
+  | 'carrom'
+  | 'chess'
+  | 'football'
+  | 'badminton'
+  | 'cricket'
+  | 'other';
+
+export type ParticipantMode = 'teams' | 'players';
+
 export type FixtureFormat =
   | 'round_robin'
   | 'single_round_robin'
@@ -30,7 +41,9 @@ export type MatchStatus =
 export type TieBreakRule =
   | 'points_gd_gf_wins'
   | 'points_wins_gd_gf'
-  | 'points_gf_gd_wins';
+  | 'points_gf_gd_wins'
+  | 'points_h2h_gd_wins'
+  | 'points_h2h_wins_gd';
 
 export type TieResolutionMethod =
   | 'Extra Time'
@@ -38,6 +51,18 @@ export type TieResolutionMethod =
   | 'Super Over'
   | 'Tiebreaker'
   | 'Manual Winner Confirmation';
+
+export type TieBreakPlayoffFormat = 'single' | 'two_match';
+
+export interface SportStatLabels {
+  forShort: string;
+  forFull: string;
+  againstShort: string;
+  againstFull: string;
+  diffShort: string;
+  diffFull: string;
+  scoreLabel: string;
+}
 
 export interface TournamentTeam {
   id: string;
@@ -62,6 +87,10 @@ export interface PointRules {
 export interface FixtureConfig {
   tournamentName: string;
   sportName: string;
+  gamePresetId?: GamePresetId;
+  participantMode?: ParticipantMode;
+  allowDraws?: boolean;
+  statLabels?: Partial<SportStatLabels>;
   fixtureFormat: FixtureFormat;
   matchFormat: string;
   matchDuration: string;
@@ -83,6 +112,7 @@ export interface FixtureConfig {
 export type MatchStage =
   | 'league'
   | 'group'
+  | 'tiebreak'
   | 'knockout'
   | 'top4_playoff'
   | 'winners_bracket'
@@ -99,6 +129,8 @@ export interface FixtureMatch {
   stage: MatchStage;
   groupId?: string;
   groupName?: string;
+  tieBreakGroupId?: string;
+  tieBreakRound?: number;
   homeTeamId: string | null;
   homeTeamName: string;
   homeLogoUrl?: string;
@@ -141,8 +173,56 @@ export interface PointsRow {
   ga: number;
   gd: number;
   points: number;
+  h2hPoints?: number;
+  tieBreakPlayed?: number;
+  tieBreakPoints?: number;
+  tieBreakDiff?: number;
+  remainingMatches?: number;
+  maxPossiblePoints?: number;
+  minGuaranteedPoints?: number;
+  canMathematicallyReachTop4?: boolean;
   qualified?: boolean;
   qualificationLabel?: string;
+  qualificationStatus?:
+    | 'qualified_q1'
+    | 'qualified_elim'
+    | 'tiebreak_required'
+    | 'eliminated'
+    | 'pending';
+}
+
+export type TieBreakGroupStatus =
+  | 'needs_matches'
+  | 'in_progress'
+  | 'still_tied'
+  | 'resolved';
+
+export interface QualificationTieGroup {
+  id: string;
+  points: number;
+  rankStart: number;
+  rankEnd: number;
+  affectsCutline: boolean;
+  affectsSeedingBoundary: boolean;
+  reason: string;
+  teams: PointsRow[];
+  matches: FixtureMatch[];
+  miniStandings: PointsRow[];
+  status: TieBreakGroupStatus;
+  latestRound: number;
+}
+
+export interface Top4QualificationAnalysis {
+  allLeagueCompleted: boolean;
+  playableLeagueCount: number;
+  completedLeagueCount: number;
+  standings: PointsRow[];
+  tieGroups: QualificationTieGroup[];
+  blockingTieGroups: QualificationTieGroup[];
+  hasBlockingTie: boolean;
+  canFinalizeTop4: boolean;
+  top4Finalized: boolean;
+  orderedTop4: PointsRow[];
 }
 
 export type KnockoutBracketFormat =
@@ -155,6 +235,10 @@ export interface TournamentWorkspace {
   teams: TournamentTeam[];
   groups: TournamentGroup[];
   leagueMatches: FixtureMatch[];
+  tieBreakMatches: FixtureMatch[];
+  tieBreakFormat: TieBreakPlayoffFormat;
+  countTieBreakInLeague: boolean;
+  top4Finalized: boolean;
   leagueCompletedConfirmed: boolean;
   knockoutMatches: FixtureMatch[];
   knockoutFormat: KnockoutBracketFormat;

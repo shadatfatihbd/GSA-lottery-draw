@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   Check,
   Copy,
@@ -10,7 +11,13 @@ import {
   RotateCcw,
   Save,
   Share2,
+  Swords,
 } from 'lucide-react';
+import {
+  getEffectiveStatLabels,
+  getGamePresetById,
+  inferGamePresetFromSportName,
+} from '../constants/gamePresets';
 import {
   FixtureConfig,
   FixtureMatch,
@@ -28,6 +35,7 @@ interface MatchScheduleViewProps {
   config: FixtureConfig;
   groups: TournamentGroup[];
   matches: FixtureMatch[];
+  tieBreakMatches?: FixtureMatch[];
   highlightedMatchCode?: string | null;
   isAdmin: boolean;
   onUpdateMatch: (matchId: string, patch: Partial<FixtureMatch>) => void;
@@ -57,6 +65,7 @@ export function MatchScheduleView({
   config,
   groups,
   matches,
+  tieBreakMatches = [],
   highlightedMatchCode = null,
   isAdmin,
   onUpdateMatch,
@@ -73,11 +82,29 @@ export function MatchScheduleView({
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [copiedText, setCopiedText] = useState(false);
   const [pngNotice, setPngNotice] = useState<string | null>(null);
+  const [scoreNotice, setScoreNotice] = useState<string | null>(null);
 
   const [editingMetaId, setEditingMetaId] = useState<string | null>(null);
   const [scoreDrafts, setScoreDrafts] = useState<
-    Record<string, { home: string; away: string; status: MatchStatus }>
+    Record<
+      string,
+      { home: string; away: string; status: MatchStatus; winnerTeamId: string }
+    >
   >({});
+
+  const activePreset = useMemo(
+    () =>
+      config.gamePresetId
+        ? getGamePresetById(config.gamePresetId)
+        : inferGamePresetFromSportName(config.sportName),
+    [config.gamePresetId, config.sportName]
+  );
+  const statLabels = useMemo(
+    () => getEffectiveStatLabels(config.sportName, config.gamePresetId, config.statLabels),
+    [config.sportName, config.gamePresetId, config.statLabels]
+  );
+  const allowDraws = config.allowDraws ?? activePreset.allowDraws;
+  const allowDecimals = activePreset.allowDecimalScores || activePreset.id === 'other';
 
   const roundLabels = useMemo(() => {
     const seen = new Set<string>();
@@ -126,13 +153,14 @@ export function MatchScheduleView({
         home: m.homeScore !== null ? String(m.homeScore) : '',
         away: m.awayScore !== null ? String(m.awayScore) : '',
         status: m.status,
+        winnerTeamId: m.winnerTeamId || '',
       }
     );
   };
 
   const setDraft = (
     m: FixtureMatch,
-    patch: Partial<{ home: string; away: string; status: MatchStatus }>
+    patch: Partial<{ home: string; away: string; status: MatchStatus; winnerTeamId: string }>
   ) => {
     const current = getDraft(m);
     setScoreDrafts((prev) => ({
@@ -142,11 +170,16 @@ export function MatchScheduleView({
   };
 
   const handleSaveMatchResult = (m: FixtureMatch) => {
+    setScoreNotice(null);
     const draft = getDraft(m);
     const hasHome = draft.home.trim() !== '';
     const hasAway = draft.away.trim() !== '';
-    const hs = hasHome ? Math.max(0, parseInt(draft.home, 10) || 0) : null;
-    const as = hasAway ? Math.max(0, parseInt(draft.away, 10) || 0) : null;
+    const parseVal = (raw: string) => {
+      const n = parseFloat(raw);
+      return Number.isFinite(n) ? Math.max(0, Number(n.toFixed(2))) : 0;
+    };
+    const hs = hasHome ? parseVal(draft.home) : null;
+    const as = hasAway ? parseVal(draft.away) : null;
 
     let nextStatus = draft.status;
     if (hs !== null && as !== null && nextStatus === 'Scheduled') {
@@ -154,9 +187,36 @@ export function MatchScheduleView({
     }
 
     let winnerTeamId: string | null = null;
-    if (nextStatus === 'Completed' && hs !== null && as !== null) {
-      if (hs > as) winnerTeamId = m.homeTeamId;
-      else if (as > hs) winnerTeamId = m.awayTeamId;
+    if (nextStatus === 'Completed') {
+      if (hs !== null && as !== null) {
+        if (hs > as) {
+          winnerTeamId = m.homeTeamId;
+        } else if (as > hs) {
+          winnerTeamId = m.awayTeamId;
+        } else if (!allowDraws) {
+          if (
+            draft.winnerTeamId &&
+            (draft.winnerTeamId === m.homeTeamId || draft.winnerTeamId === m.awayTeamId)
+          ) {
+            winnerTeamId = draft.winnerTeamId;
+          } else {
+            setScoreNotice(
+              `${m.matchCode}: ${config.sportName} is set to drawless mode. Select the Tiebreaker winner before saving equal scores (${hs}-${as}).`
+            );
+            return;
+          }
+        } else if (
+          draft.winnerTeamId &&
+          (draft.winnerTeamId === m.homeTeamId || draft.winnerTeamId === m.awayTeamId)
+        ) {
+          winnerTeamId = draft.winnerTeamId;
+        }
+      } else if (
+        draft.winnerTeamId &&
+        (draft.winnerTeamId === m.homeTeamId || draft.winnerTeamId === m.awayTeamId)
+      ) {
+        winnerTeamId = draft.winnerTeamId;
+      }
     }
 
     onUpdateMatch(m.id, {
@@ -292,7 +352,7 @@ export function MatchScheduleView({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
             <div className="text-xs font-medium text-[#D4AF37]">
-              {config.sportName} · {config.defaultVenue}
+              {config.sportName} · {config.defaultVenue} · Score Metric: {statLabels.scoreLabel}
             </div>
             <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
               {config.tournamentName} — Match Schedule
@@ -364,7 +424,33 @@ export function MatchScheduleView({
         </div>
 
         {pngNotice && <div className="text-xs text-[#F5D76E]">{pngNotice}</div>}
+        {scoreNotice && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+            <AlertTriangle size={14} className="shrink-0 text-amber-400" />
+            <span>{scoreNotice}</span>
+          </div>
+        )}
       </section>
+
+      {/* Active Tie-Break Notice Banner */}
+      {tieBreakMatches.length > 0 && (
+        <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-amber-100">
+            <Swords size={15} className="text-amber-400 shrink-0" />
+            <span>
+              <strong>{tieBreakMatches.length} Qualification Tie-Break Match{tieBreakMatches.length === 1 ? '' : 'es'}</strong>{' '}
+              active ({tieBreakMatches.filter((t) => t.status === 'Completed').length}/{tieBreakMatches.length} Completed).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onGoToPointsTable}
+            className="px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] font-bold"
+          >
+            Manage Tie-Break in Points Table
+          </button>
+        </section>
+      )}
 
       {/* Filters & Layout Switcher */}
       <section className="apple-glass rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
@@ -597,6 +683,7 @@ export function MatchScheduleView({
                                 <input
                                   type="number"
                                   min={0}
+                                  step={allowDecimals ? 'any' : 1}
                                   aria-label={`${m.homeTeamName} score`}
                                   value={draft.home}
                                   onChange={(e) => setDraft(m, { home: e.target.value })}
@@ -607,6 +694,7 @@ export function MatchScheduleView({
                                 <input
                                   type="number"
                                   min={0}
+                                  step={allowDecimals ? 'any' : 1}
                                   aria-label={`${m.awayTeamName} score`}
                                   value={draft.away}
                                   onChange={(e) => setDraft(m, { away: e.target.value })}
@@ -640,6 +728,31 @@ export function MatchScheduleView({
 
                         {isAdmin && (
                           <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                            {((!allowDraws &&
+                              draft.home.trim() !== '' &&
+                              draft.away.trim() !== '' &&
+                              parseFloat(draft.home) === parseFloat(draft.away)) ||
+                              draft.winnerTeamId) && (
+                              <select
+                                aria-label={`${m.matchCode} tiebreaker winner`}
+                                value={draft.winnerTeamId}
+                                onChange={(e) =>
+                                  setDraft(m, { winnerTeamId: e.target.value })
+                                }
+                                className="rounded-xl border border-amber-500/40 bg-black/40 px-2.5 py-1.5 text-xs text-amber-200 focus:border-[#D4AF37]/80 focus:outline-none"
+                              >
+                                <option value="">
+                                  {!allowDraws ? 'Select Winner*' : 'Tiebreaker Winner'}
+                                </option>
+                                {m.homeTeamId && (
+                                  <option value={m.homeTeamId}>W: {m.homeTeamName}</option>
+                                )}
+                                {m.awayTeamId && (
+                                  <option value={m.awayTeamId}>W: {m.awayTeamName}</option>
+                                )}
+                              </select>
+                            )}
+
                             <select
                               aria-label="Match status"
                               value={draft.status}

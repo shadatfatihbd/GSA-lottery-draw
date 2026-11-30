@@ -14,6 +14,10 @@ import {
   Share2,
   Trophy,
 } from 'lucide-react';
+import {
+  getGamePresetById,
+  inferGamePresetFromSportName,
+} from '../constants/gamePresets';
 import { LotteryDraw } from '../types/tournament';
 import {
   FixtureConfig,
@@ -26,6 +30,7 @@ import {
   TournamentTeam,
 } from '../types/tournamentSystem';
 import {
+  analyzeTop4Qualification,
   computePointsTable,
   generateDoubleEliminationBracket,
   generateSingleEliminationBracket,
@@ -46,6 +51,9 @@ interface KnockoutStageViewProps {
   teams: TournamentTeam[];
   groups: TournamentGroup[];
   leagueMatches: FixtureMatch[];
+  tieBreakMatches?: FixtureMatch[];
+  countTieBreakInLeague?: boolean;
+  top4Finalized?: boolean;
   leagueCompletedConfirmed: boolean;
   knockoutMatches: FixtureMatch[];
   knockoutFormat: KnockoutBracketFormat;
@@ -62,6 +70,7 @@ interface KnockoutStageViewProps {
     sourceLabel: string;
   }) => void;
   onUpdateKnockoutMatch: (matchId: string, patch: Partial<FixtureMatch>) => void;
+  onGoToPointsTable?: () => void;
   onRequestAdminLogin?: () => void;
 }
 
@@ -103,6 +112,9 @@ export function KnockoutStageView({
   teams,
   groups,
   leagueMatches,
+  tieBreakMatches = [],
+  countTieBreakInLeague = false,
+  top4Finalized = false,
   leagueCompletedConfirmed,
   knockoutMatches,
   knockoutFormat,
@@ -115,6 +127,7 @@ export function KnockoutStageView({
   onToggleLeagueConfirmed,
   onGenerateBracket,
   onUpdateKnockoutMatch,
+  onGoToPointsTable,
   onRequestAdminLogin,
 }: KnockoutStageViewProps) {
   const [selectedFormat, setSelectedFormat] =
@@ -141,6 +154,35 @@ export function KnockoutStageView({
       }
     >
   >({});
+
+  const activePreset = useMemo(
+    () =>
+      config.gamePresetId
+        ? getGamePresetById(config.gamePresetId)
+        : inferGamePresetFromSportName(config.sportName),
+    [config.gamePresetId, config.sportName]
+  );
+  const allowDecimals = activePreset.allowDecimalScores || activePreset.id === 'other';
+
+  const top4Analysis = useMemo(
+    () =>
+      teams.length >= 4
+        ? analyzeTop4Qualification(teams, leagueMatches, tieBreakMatches, config, {
+            leagueCompletedConfirmed,
+            countTieBreakInLeague,
+            top4Finalized,
+          })
+        : null,
+    [
+      teams,
+      leagueMatches,
+      tieBreakMatches,
+      config,
+      leagueCompletedConfirmed,
+      countTieBreakInLeague,
+      top4Finalized,
+    ]
+  );
 
   const playableLeague = useMemo(
     () => leagueMatches.filter((m) => !m.isBye),
@@ -183,8 +225,12 @@ export function KnockoutStageView({
     const d = getDraft(m);
     const hasH = d.home.trim() !== '';
     const hasA = d.away.trim() !== '';
-    const hs = hasH ? Math.max(0, parseInt(d.home, 10) || 0) : null;
-    const as = hasA ? Math.max(0, parseInt(d.away, 10) || 0) : null;
+    const parseScore = (raw: string) => {
+      const n = parseFloat(raw);
+      return Number.isFinite(n) ? Math.max(0, Number(n.toFixed(2))) : 0;
+    };
+    const hs = hasH ? parseScore(d.home) : null;
+    const as = hasA ? parseScore(d.away) : null;
 
     let nextStatus = d.status;
     if (hs !== null && as !== null && nextStatus === 'Scheduled') {
@@ -291,6 +337,17 @@ export function KnockoutStageView({
       return;
     }
 
+    if (
+      selectedFormat === 'top4_playoff' &&
+      sourceMode === 'standings' &&
+      top4Analysis?.hasBlockingTie
+    ) {
+      setErrorMsg(
+        'Qualification Tie-Break Required: Resolve equal-points qualification ties in the Points Table Tie-Break panel before generating the ECC Top 4 Playoff.'
+      );
+      return;
+    }
+
     let selectedTeams: TournamentTeam[] = [];
     let label = '';
 
@@ -302,6 +359,7 @@ export function KnockoutStageView({
             groupId: g.id,
             groupName: g.name,
             qualifyCount: perGroup,
+            tieBreakMatches: countTieBreakInLeague ? tieBreakMatches : undefined,
           });
           const row = rows[rank];
           if (row) {
@@ -316,9 +374,14 @@ export function KnockoutStageView({
       }
       label = `Group Qualifiers (${selectedTeams.length} Teams)`;
     } else if (sourceMode === 'standings' && teams.length >= 2) {
-      const rows = computePointsTable(teams, leagueMatches, config, {
-        top4Labels: true,
-      });
+      const rows =
+        top4Analysis && top4Analysis.orderedTop4.length >= 4 && selectedFormat === 'top4_playoff'
+          ? top4Analysis.orderedTop4
+          : top4Analysis?.standings ||
+            computePointsTable(teams, leagueMatches, config, {
+              top4Labels: true,
+              tieBreakMatches: countTieBreakInLeague ? tieBreakMatches : undefined,
+            });
       const limit = selectedFormat === 'top4_playoff' ? 4 : teamCountLimit;
       selectedTeams = rows.slice(0, limit).map((r, idx) => ({
         id: r.teamId,
@@ -328,7 +391,7 @@ export function KnockoutStageView({
       }));
       label =
         selectedFormat === 'top4_playoff'
-          ? 'ECC Top 4 Playoff (Points Table Top 4)'
+          ? 'ECC Top 4 Playoff (Confirmed Points Table Top 4)'
           : `Points Table Top ${selectedTeams.length}`;
     } else if (sourceMode === 'lottery' && latestLotteryDraw && latestLotteryDraw.teams.length >= 2) {
       const limit = selectedFormat === 'top4_playoff' ? 4 : teamCountLimit;
@@ -470,7 +533,7 @@ export function KnockoutStageView({
     const isTiedInput =
       d.home.trim() !== '' &&
       d.away.trim() !== '' &&
-      parseInt(d.home, 10) === parseInt(d.away, 10);
+      parseFloat(d.home) === parseFloat(d.away);
     const isEditingMeta = editingMetaId === m.id;
 
     return (
@@ -583,6 +646,7 @@ export function KnockoutStageView({
               <input
                 type="number"
                 min={0}
+                step={allowDecimals ? 'any' : 1}
                 disabled={!isReady}
                 aria-label={`${m.matchCode} Team 1 score`}
                 value={d.home}
@@ -629,6 +693,7 @@ export function KnockoutStageView({
               <input
                 type="number"
                 min={0}
+                step={allowDecimals ? 'any' : 1}
                 disabled={!isReady}
                 aria-label={`${m.matchCode} Team 2 score`}
                 value={d.away}
@@ -852,13 +917,19 @@ export function KnockoutStageView({
             <button
               type="button"
               onClick={handleBuildBracket}
-              className="w-full rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] px-4 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+              disabled={
+                selectedFormat === 'top4_playoff' &&
+                sourceMode === 'standings' &&
+                Boolean(top4Analysis?.hasBlockingTie)
+              }
+              className="w-full rounded-xl bg-[#D4AF37] hover:bg-[#E5C14D] disabled:opacity-45 disabled:cursor-not-allowed text-[#05070E] px-4 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
             >
               {selectedFormat === 'top4_playoff' &&
               sourceMode === 'standings' &&
-              playableLeague.length > 0 &&
-              !leagueCompletedConfirmed &&
-              !allLeagueCompleted ? (
+              (Boolean(top4Analysis?.hasBlockingTie) ||
+                (playableLeague.length > 0 &&
+                  !leagueCompletedConfirmed &&
+                  !allLeagueCompleted)) ? (
                 <Lock size={14} />
               ) : (
                 <GitBranch size={14} />
@@ -935,6 +1006,30 @@ export function KnockoutStageView({
             >
               <span>WhatsApp</span>
             </a>
+          </div>
+        )}
+
+        {top4Analysis?.hasBlockingTie && (
+          <div className="rounded-xl border border-amber-500/45 bg-amber-500/12 px-4 py-3 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={15} className="shrink-0 text-amber-400" />
+              <span>
+                <strong>Qualification Tie-Break Pending:</strong>{' '}
+                {top4Analysis.blockingTieGroups
+                  .map((g) => `${g.teams.map((t) => t.teamName).join(', ')} (${g.points} pts)`)
+                  .join(' · ')}{' '}
+                must be resolved before locking ECC Top 4 Playoffs.
+              </span>
+            </div>
+            {onGoToPointsTable && (
+              <button
+                type="button"
+                onClick={onGoToPointsTable}
+                className="px-3.5 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C14D] text-[#05070E] font-bold whitespace-nowrap self-start sm:self-auto"
+              >
+                Open Tie-Break Panel
+              </button>
+            )}
           </div>
         )}
 

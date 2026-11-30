@@ -19,10 +19,14 @@ import {
   FixtureConfig,
   FixtureFormat,
   FixtureMatch,
+  GamePresetId,
   GroupDistributionMethod,
   KnockoutBracketFormat,
   MatchStage,
   MatchStatus,
+  ParticipantMode,
+  SportStatLabels,
+  TieBreakPlayoffFormat,
   TieBreakRule,
   TieResolutionMethod,
   TournamentArchiveEntry,
@@ -30,6 +34,7 @@ import {
   TournamentTeam,
   TournamentWorkspace,
 } from '../types/tournamentSystem';
+import { getGamePresetById, inferGamePresetFromSportName } from '../constants/gamePresets';
 import { computePointsTable } from '../utils/fixtureEngine';
 import { parsePlayerLines } from '../utils/lotteryEngine';
 import {
@@ -533,6 +538,8 @@ function parseMatchesFromRows(
         stage: (asString(getField(row, 'stage'), defaultStage) as MatchStage) || defaultStage,
         groupId: asString(getField(row, 'groupId'), '') || undefined,
         groupName: asString(getField(row, 'groupName'), '') || undefined,
+        tieBreakGroupId: asString(getField(row, 'tieBreakGroupId'), '') || undefined,
+        tieBreakRound: asNumber(getField(row, 'tieBreakRound'), null) ?? undefined,
         homeTeamId: asString(getField(row, 'homeTeamId'), '') || null,
         homeTeamName: homeTeamName || 'TBD',
         homeLogoUrl: asString(getField(row, 'homeLogoUrl'), '') || undefined,
@@ -599,7 +606,16 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
   const settingsMap = parseSettingsMap(raw.Settings);
 
   const sportCategoryRaw = settingsMap.get('sportCategory') as SportCategory | undefined;
-  const validCategories: SportCategory[] = ['Football', 'Cricket', 'Badminton', 'Esports', 'Other'];
+  const validCategories: SportCategory[] = [
+    'Football',
+    'Cricket',
+    'Badminton',
+    'eSports Ludo',
+    'Carrom',
+    'Chess',
+    'Esports',
+    'Other',
+  ];
   const sportCategory: SportCategory =
     sportCategoryRaw && validCategories.includes(sportCategoryRaw)
       ? sportCategoryRaw
@@ -625,18 +641,41 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
   const history = parseLotteryDrawsFromRows(raw.LotteryResults);
   const currentDraw = history[0] || null;
 
+  const hydratedSportName =
+    settingsMap.get('sportName') ||
+    (lotteryConfig.sportCategory === 'Other'
+      ? lotteryConfig.customSportName || 'Football'
+      : lotteryConfig.sportCategory);
+
   const defaultFixtureCfg = createDefaultFixtureConfig(
     settingsMap.get('tournamentName') || lotteryConfig.tournamentName,
-    settingsMap.get('sportName') ||
-      (lotteryConfig.sportCategory === 'Other'
-        ? lotteryConfig.customSportName || 'Football'
-        : lotteryConfig.sportCategory)
+    hydratedSportName
   );
+
+  const rawPresetId = settingsMap.get('gamePresetId') as GamePresetId | undefined;
+  const inferredPreset = rawPresetId
+    ? getGamePresetById(rawPresetId)
+    : inferGamePresetFromSportName(hydratedSportName);
+
+  const savedStatLabels = safeJsonParse<Partial<SportStatLabels>>(
+    settingsMap.get('statLabelsJson'),
+    {}
+  );
+
+  const participantModeRaw = settingsMap.get('participantMode');
+  const participantMode: ParticipantMode =
+    participantModeRaw === 'players' ? 'players' : 'teams';
 
   const fixtureConfig: FixtureConfig = {
     ...defaultFixtureCfg,
     tournamentName: settingsMap.get('tournamentName') || defaultFixtureCfg.tournamentName,
-    sportName: settingsMap.get('sportName') || defaultFixtureCfg.sportName,
+    sportName: hydratedSportName,
+    gamePresetId: inferredPreset.id,
+    participantMode,
+    allowDraws: settingsMap.has('allowDraws')
+      ? asBoolean(settingsMap.get('allowDraws'), inferredPreset.allowDraws)
+      : inferredPreset.allowDraws,
+    statLabels: { ...inferredPreset.statLabels, ...savedStatLabels },
     fixtureFormat:
       (settingsMap.get('fixtureFormat') as FixtureFormat) || defaultFixtureCfg.fixtureFormat,
     matchFormat: settingsMap.get('matchFormat') || defaultFixtureCfg.matchFormat,
@@ -660,9 +699,9 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
       ? asBoolean(settingsMap.get('includeThirdPlace'), defaultFixtureCfg.includeThirdPlace)
       : defaultFixtureCfg.includeThirdPlace,
     pointRules: {
-      win: asNumber(settingsMap.get('pointsWin'), defaultFixtureCfg.pointRules.win) ?? 3,
-      draw: asNumber(settingsMap.get('pointsDraw'), defaultFixtureCfg.pointRules.draw) ?? 1,
-      loss: asNumber(settingsMap.get('pointsLoss'), defaultFixtureCfg.pointRules.loss) ?? 0,
+      win: asNumber(settingsMap.get('pointsWin'), inferredPreset.defaultPointRules.win) ?? 3,
+      draw: asNumber(settingsMap.get('pointsDraw'), inferredPreset.defaultPointRules.draw) ?? 1,
+      loss: asNumber(settingsMap.get('pointsLoss'), inferredPreset.defaultPointRules.loss) ?? 0,
     },
     tieBreakRule:
       (settingsMap.get('tieBreakRule') as TieBreakRule) || defaultFixtureCfg.tieBreakRule,
@@ -672,10 +711,10 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
   };
 
   let teams = parseTeamsFromRows(raw.Teams);
-  const leagueMatches = parseMatchesFromRows(raw.Fixtures, 'league');
+  const allFixtureMatches = parseMatchesFromRows(raw.Fixtures, 'league');
 
-  // Overlay latest MatchResults onto Fixtures by id or matchCode
-  if (raw.MatchResults.length > 0 && leagueMatches.length > 0) {
+  // Overlay latest MatchResults onto Fixtures (both league & tie-break) by id or matchCode
+  if (raw.MatchResults.length > 0 && allFixtureMatches.length > 0) {
     const resultById = new Map<string, SheetRow>();
     const resultByCode = new Map<string, SheetRow>();
     raw.MatchResults.forEach((r) => {
@@ -684,7 +723,7 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
       if (id) resultById.set(id, r);
       if (code) resultByCode.set(code, r);
     });
-    leagueMatches.forEach((m) => {
+    allFixtureMatches.forEach((m) => {
       const resRow = resultById.get(m.id) || resultByCode.get(m.matchCode);
       if (resRow) {
         const hs = asNumber(getField(resRow, 'homeScore'), m.homeScore);
@@ -698,6 +737,17 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
       }
     });
   }
+
+  const leagueMatches = allFixtureMatches.filter((m) => m.stage !== 'tiebreak');
+  const tieBreakMatchesFromFixtures = allFixtureMatches.filter((m) => m.stage === 'tiebreak');
+  const tieBreakMatchesFallback = safeJsonParse<FixtureMatch[]>(
+    settingsMap.get('tieBreakMatchesJson'),
+    []
+  );
+  const tieBreakMatches =
+    tieBreakMatchesFromFixtures.length > 0
+      ? tieBreakMatchesFromFixtures
+      : tieBreakMatchesFallback;
 
   // Fallback: if Teams sheet is empty but PointsTable has teams, restore teams cleanly
   if (teams.length === 0 && raw.PointsTable.length > 0) {
@@ -746,12 +796,20 @@ export function hydrateStateFromSheets(raw: RawSheetsData): HydratedBackendState
   );
 
   const defaultWs = createDefaultWorkspace(fixtureConfig.tournamentName, fixtureConfig.sportName);
+  const tieBreakFormatRaw = settingsMap.get('tieBreakFormat');
+  const tieBreakFormat: TieBreakPlayoffFormat =
+    tieBreakFormatRaw === 'two_match' ? 'two_match' : 'single';
+
   const workspace: TournamentWorkspace = {
     ...defaultWs,
     config: fixtureConfig,
     teams,
     groups,
     leagueMatches,
+    tieBreakMatches,
+    tieBreakFormat,
+    countTieBreakInLeague: asBoolean(settingsMap.get('countTieBreakInLeague'), false),
+    top4Finalized: asBoolean(settingsMap.get('top4Finalized'), false),
     leagueCompletedConfirmed: asBoolean(settingsMap.get('leagueCompletedConfirmed'), false),
     knockoutMatches,
     knockoutFormat:
@@ -852,6 +910,8 @@ export function serializeMatchRows(matches: FixtureMatch[]): SheetRow[] {
     stage: m.stage,
     groupId: m.groupId || '',
     groupName: m.groupName || '',
+    tieBreakGroupId: m.tieBreakGroupId || '',
+    tieBreakRound: m.tieBreakRound !== undefined ? m.tieBreakRound : '',
     homeTeamId: m.homeTeamId || '',
     homeTeamName: m.homeTeamName,
     homeSourceLabel: m.homeSourceLabel || '',
@@ -921,7 +981,12 @@ export function serializePointsTableRows(workspace: TournamentWorkspace): SheetR
     workspace.teams,
     workspace.leagueMatches,
     workspace.config,
-    { top4Labels: true }
+    {
+      top4Labels: true,
+      tieBreakMatches: workspace.countTieBreakInLeague
+        ? workspace.tieBreakMatches
+        : undefined,
+    }
   );
   return overall.map((row) => ({
     position: row.position,
@@ -970,6 +1035,10 @@ export function serializeSettingsRows(
     ['remainderStrategy', lotteryConfig.remainderStrategy],
     ['tournamentName', workspace.config.tournamentName],
     ['sportName', workspace.config.sportName],
+    ['gamePresetId', workspace.config.gamePresetId || 'football'],
+    ['participantMode', workspace.config.participantMode || 'teams'],
+    ['allowDraws', workspace.config.allowDraws ?? true],
+    ['statLabelsJson', JSON.stringify(workspace.config.statLabels || {})],
     ['fixtureFormat', workspace.config.fixtureFormat],
     ['matchFormat', workspace.config.matchFormat],
     ['matchDuration', workspace.config.matchDuration],
@@ -989,6 +1058,10 @@ export function serializeSettingsRows(
     ['tieBreakRule', workspace.config.tieBreakRule],
     ['defaultTieResolution', workspace.config.defaultTieResolution],
     ['leagueCompletedConfirmed', workspace.leagueCompletedConfirmed],
+    ['tieBreakFormat', workspace.tieBreakFormat || 'single'],
+    ['countTieBreakInLeague', Boolean(workspace.countTieBreakInLeague)],
+    ['top4Finalized', Boolean(workspace.top4Finalized)],
+    ['tieBreakMatchesJson', JSON.stringify(workspace.tieBreakMatches || [])],
     ['knockoutFormat', workspace.knockoutFormat],
     ['knockoutSourceLabel', workspace.knockoutSourceLabel],
     ['groupsJson', JSON.stringify(workspace.groups)],
@@ -1049,12 +1122,16 @@ export async function syncFixturesAndResultsSheets(
   token: string,
   workspace: TournamentWorkspace
 ): Promise<void> {
+  const combinedMatches = [
+    ...workspace.leagueMatches,
+    ...(workspace.tieBreakMatches || []),
+  ];
   await Promise.all([
-    writeSheet(token, 'Fixtures', serializeMatchRows(workspace.leagueMatches), 'replace'),
+    writeSheet(token, 'Fixtures', serializeMatchRows(combinedMatches), 'replace'),
     writeSheet(
       token,
       'MatchResults',
-      serializeMatchResultsRows(workspace.leagueMatches),
+      serializeMatchResultsRows(combinedMatches),
       'replace'
     ),
     writeSheet(token, 'PointsTable', serializePointsTableRows(workspace), 'replace'),

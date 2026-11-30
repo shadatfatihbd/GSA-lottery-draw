@@ -3,7 +3,11 @@ import {
   FixtureMatch,
   GroupDistributionMethod,
   PointsRow,
+  QualificationTieGroup,
+  TieBreakGroupStatus,
+  TieBreakPlayoffFormat,
   TieBreakRule,
+  Top4QualificationAnalysis,
   TournamentGroup,
   TournamentStageStep,
   TournamentTeam,
@@ -12,6 +16,38 @@ import {
 import { shuffleArray } from './lotteryEngine';
 
 const BYE_ID = '__BYE__';
+
+/**
+ * Removes blank names and deduplicates participant IDs/names before generating fixtures.
+ */
+export function sanitizeParticipants(teams: TournamentTeam[]): TournamentTeam[] {
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const result: TournamentTeam[] = [];
+
+  teams.forEach((team, idx) => {
+    const cleanName = (team.name || '').trim();
+    if (!cleanName) return;
+    const nameKey = cleanName.toLowerCase();
+    if (seenNames.has(nameKey)) return;
+    seenNames.add(nameKey);
+
+    let safeId = (team.id || `team_${idx + 1}`).trim();
+    while (seenIds.has(safeId)) {
+      safeId = `${safeId}_${idx + 1}`;
+    }
+    seenIds.add(safeId);
+
+    result.push({
+      ...team,
+      id: safeId,
+      name: cleanName,
+      seed: team.seed || result.length + 1,
+    });
+  });
+
+  return result;
+}
 
 export function addMinutesToDateTime(
   startDate: string,
@@ -49,23 +85,30 @@ export function addMinutesToDateTime(
  * Odd team counts automatically get a BYE slot.
  */
 export function generateRoundRobinMatches(
-  teams: TournamentTeam[],
+  rawTeams: TournamentTeam[],
   config: FixtureConfig,
   options?: {
     doubleRound?: boolean;
-    stage?: 'league' | 'group';
+    stage?: 'league' | 'group' | 'tiebreak';
     groupId?: string;
     groupName?: string;
+    tieBreakGroupId?: string;
+    tieBreakRound?: number;
+    codePrefix?: string;
     startingMatchNumber?: number;
     startingSlotOffset?: number;
   }
 ): FixtureMatch[] {
+  const teams = sanitizeParticipants(rawTeams);
   if (teams.length < 2) return [];
 
   const doubleRound = options?.doubleRound ?? false;
   const stage = options?.stage ?? 'league';
   const groupId = options?.groupId;
   const groupName = options?.groupName;
+  const tieBreakGroupId = options?.tieBreakGroupId;
+  const tieBreakRound = options?.tieBreakRound;
+  const codePrefix = options?.codePrefix || (stage === 'tiebreak' ? 'TB' : 'M');
   let matchCounter = options?.startingMatchNumber ?? 1;
   let slotCounter = options?.startingSlotOffset ?? 0;
 
@@ -80,15 +123,31 @@ export function generateRoundRobinMatches(
 
   const rotation = [...working];
   const leg1Matches: FixtureMatch[] = [];
+  const seenLeg1Pairs = new Set<string>();
 
   for (let roundIdx = 0; roundIdx < totalRoundsFirstLeg; roundIdx++) {
     const roundNumber = roundIdx + 1;
-    const roundLabel = groupName ? `${groupName} · Round ${roundNumber}` : `Round ${roundNumber}`;
+    const roundLabel =
+      stage === 'tiebreak'
+        ? `Tie-Break Round ${tieBreakRound || roundNumber}`
+        : groupName
+        ? `${groupName} · Round ${roundNumber}`
+        : `Round ${roundNumber}`;
 
     for (let i = 0; i < half; i++) {
       const tA = rotation[i];
       const tB = rotation[n - 1 - i];
+
+      // Strict guard: never pair a participant against itself or duplicate a pairing in Leg 1
+      if (tA.id === tB.id) continue;
       const isByeMatch = tA.id === BYE_ID || tB.id === BYE_ID;
+      if (tA.id === BYE_ID && tB.id === BYE_ID) continue;
+
+      if (!isByeMatch) {
+        const pairKey = [tA.id, tB.id].sort().join('::');
+        if (seenLeg1Pairs.has(pairKey)) continue;
+        seenLeg1Pairs.add(pairKey);
+      }
 
       const scheduled = addMinutesToDateTime(
         config.startDate,
@@ -107,10 +166,12 @@ export function generateRoundRobinMatches(
         matchNumber: matchCounter,
         roundNumber,
         roundLabel,
-        matchCode: `M${String(matchCounter).padStart(2, '0')}`,
+        matchCode: `${codePrefix}${String(matchCounter).padStart(2, '0')}`,
         stage,
         groupId,
         groupName,
+        tieBreakGroupId,
+        tieBreakRound,
         homeTeamId: tA.id === BYE_ID ? null : tA.id,
         homeTeamName: tA.name,
         awayTeamId: tB.id === BYE_ID ? null : tB.id,
@@ -139,7 +200,12 @@ export function generateRoundRobinMatches(
 
   const leg2Matches: FixtureMatch[] = leg1Matches.map((m) => {
     const roundNumber = m.roundNumber + totalRoundsFirstLeg;
-    const roundLabel = groupName ? `${groupName} · Round ${roundNumber}` : `Round ${roundNumber}`;
+    const roundLabel =
+      stage === 'tiebreak'
+        ? `Tie-Break Round ${(tieBreakRound || 1) + 1}`
+        : groupName
+        ? `${groupName} · Round ${roundNumber}`
+        : `Round ${roundNumber}`;
     const swap = config.reverseSecondLeg;
     const scheduled = addMinutesToDateTime(
       config.startDate,
@@ -162,13 +228,15 @@ export function generateRoundRobinMatches(
       matchNumber: currentMatchNo,
       roundNumber,
       roundLabel,
-      matchCode: `M${String(currentMatchNo).padStart(2, '0')}`,
+      matchCode: `${codePrefix}${String(currentMatchNo).padStart(2, '0')}`,
       homeTeamId: homeId,
       homeTeamName: homeName,
       awayTeamId: awayId,
       awayTeamName: awayName,
       homeScore: null,
       awayScore: null,
+      winnerTeamId: m.isBye ? m.winnerTeamId : null,
+      status: m.isBye ? 'Completed' : 'Scheduled',
       date: scheduled.date,
       time: scheduled.time,
     };
@@ -281,8 +349,52 @@ export function generateGroupStageMatches(
 }
 
 /**
+ * Computes direct Head-to-Head points between two specific teams across completed matches.
+ */
+function computeHeadToHeadScore(
+  teamAId: string,
+  teamBId: string,
+  matches: FixtureMatch[],
+  winPts: number,
+  drawPts: number,
+  lossPts: number
+): { ptsA: number; ptsB: number; diffA: number; diffB: number } {
+  let ptsA = 0;
+  let ptsB = 0;
+  let diffA = 0;
+  let diffB = 0;
+
+  matches.forEach((m) => {
+    const isAvB = m.homeTeamId === teamAId && m.awayTeamId === teamBId;
+    const isBvA = m.homeTeamId === teamBId && m.awayTeamId === teamAId;
+    if (!isAvB && !isBvA) return;
+    if (m.homeScore === null || m.awayScore === null) return;
+
+    const scoreA = isAvB ? m.homeScore : m.awayScore;
+    const scoreB = isAvB ? m.awayScore : m.homeScore;
+    diffA += scoreA - scoreB;
+    diffB += scoreB - scoreA;
+
+    if (scoreA > scoreB || (scoreA === scoreB && m.winnerTeamId === teamAId)) {
+      ptsA += winPts;
+      ptsB += lossPts;
+    } else if (scoreB > scoreA || (scoreA === scoreB && m.winnerTeamId === teamBId)) {
+      ptsB += winPts;
+      ptsA += lossPts;
+    } else {
+      ptsA += drawPts;
+      ptsB += drawPts;
+    }
+  });
+
+  return { ptsA, ptsB, diffA, diffB };
+}
+
+/**
  * Pure Points Table calculation — never double counts, always recalculates
- * cleanly from completed, non-BYE matches.
+ * cleanly from completed, non-BYE matches. Supports Head-to-Head tiebreakers,
+ * explicit tiebreaker winner resolution on drawless sports, and optional inclusion
+ * of Tie-Break matches.
  */
 export function computePointsTable(
   teams: TournamentTeam[],
@@ -293,6 +405,7 @@ export function computePointsTable(
     groupName?: string;
     qualifyCount?: number;
     top4Labels?: boolean;
+    tieBreakMatches?: FixtureMatch[];
   }
 ): PointsRow[] {
   const filteredTeams = options?.groupId
@@ -320,14 +433,18 @@ export function computePointsTable(
     });
   });
 
-  const relevantMatches = matches.filter(
+  const combinedSource = [
+    ...matches,
+    ...(options?.tieBreakMatches || []),
+  ];
+
+  const relevantMatches = combinedSource.filter(
     (m) =>
       m.status === 'Completed' &&
       !m.isBye &&
       m.homeTeamId &&
       m.awayTeamId &&
-      m.homeScore !== null &&
-      m.awayScore !== null &&
+      ((m.homeScore !== null && m.awayScore !== null) || Boolean(m.winnerTeamId)) &&
       (!options?.groupId || m.groupId === options.groupId)
   );
 
@@ -338,42 +455,66 @@ export function computePointsTable(
     const away = statsMap.get(m.awayTeamId!);
     if (!home || !away) return;
 
-    const hs = m.homeScore!;
-    const as = m.awayScore!;
+    const hasNumericScores = m.homeScore !== null && m.awayScore !== null;
+    const hs = m.homeScore ?? 0;
+    const as = m.awayScore ?? 0;
 
     home.played += 1;
     away.played += 1;
-    home.gf += hs;
-    home.ga += as;
-    away.gf += as;
-    away.ga += hs;
+    if (hasNumericScores) {
+      home.gf = Number((home.gf + hs).toFixed(2));
+      home.ga = Number((home.ga + as).toFixed(2));
+      away.gf = Number((away.gf + as).toFixed(2));
+      away.ga = Number((away.ga + hs).toFixed(2));
+    }
 
-    if (hs > as) {
+    if (hs > as || (hs === as && m.winnerTeamId === home.teamId)) {
       home.wins += 1;
-      home.points += win;
+      home.points = Number((home.points + win).toFixed(2));
       away.losses += 1;
-      away.points += loss;
-    } else if (as > hs) {
+      away.points = Number((away.points + loss).toFixed(2));
+    } else if (as > hs || (hs === as && m.winnerTeamId === away.teamId)) {
       away.wins += 1;
-      away.points += win;
+      away.points = Number((away.points + win).toFixed(2));
       home.losses += 1;
-      home.points += loss;
+      home.points = Number((home.points + loss).toFixed(2));
     } else {
       home.draws += 1;
       away.draws += 1;
-      home.points += draw;
-      away.points += draw;
+      home.points = Number((home.points + draw).toFixed(2));
+      away.points = Number((away.points + draw).toFixed(2));
     }
   });
 
   const rows = Array.from(statsMap.values()).map((row) => ({
     ...row,
-    gd: row.gf - row.ga,
+    gd: Number((row.gf - row.ga).toFixed(2)),
   }));
 
   const sortRows = (a: PointsRow, b: PointsRow, rule: TieBreakRule) => {
     if (b.points !== a.points) return b.points - a.points;
-    if (rule === 'points_wins_gd_gf') {
+
+    if (rule === 'points_h2h_gd_wins' || rule === 'points_h2h_wins_gd') {
+      const h2h = computeHeadToHeadScore(
+        a.teamId,
+        b.teamId,
+        relevantMatches,
+        win,
+        draw,
+        loss
+      );
+      if (h2h.ptsB !== h2h.ptsA) return h2h.ptsB - h2h.ptsA;
+      if (h2h.diffB !== h2h.diffA) return h2h.diffB - h2h.diffA;
+      if (rule === 'points_h2h_wins_gd') {
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        if (b.gd !== a.gd) return b.gd - a.gd;
+        if (b.gf !== a.gf) return b.gf - a.gf;
+      } else {
+        if (b.gd !== a.gd) return b.gd - a.gd;
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        if (b.gf !== a.gf) return b.gf - a.gf;
+      }
+    } else if (rule === 'points_wins_gd_gf') {
       if (b.wins !== a.wins) return b.wins - a.wins;
       if (b.gd !== a.gd) return b.gd - a.gd;
       if (b.gf !== a.gf) return b.gf - a.gf;
@@ -382,7 +523,7 @@ export function computePointsTable(
       if (b.gd !== a.gd) return b.gd - a.gd;
       if (b.wins !== a.wins) return b.wins - a.wins;
     } else {
-      // points_gd_gf_wins (Default Football Sorting)
+      // points_gd_gf_wins (Default)
       if (b.gd !== a.gd) return b.gd - a.gd;
       if (b.gf !== a.gf) return b.gf - a.gf;
       if (b.wins !== a.wins) return b.wins - a.wins;
@@ -409,6 +550,393 @@ export function computePointsTable(
       qualificationLabel,
     };
   });
+}
+
+/**
+ * Generates Tie-Break / Play-off matches for a group of tied teams/players.
+ * Supports Single Match (single round-robin among tied group) and
+ * Two-Match Tie-Break (home/away double round-robin among tied group).
+ */
+export function generateTieBreakMatches(
+  tiedTeams: TournamentTeam[],
+  format: TieBreakPlayoffFormat,
+  config: FixtureConfig,
+  options?: {
+    tieBreakGroupId?: string;
+    tieBreakRound?: number;
+    startingMatchNumber?: number;
+  }
+): FixtureMatch[] {
+  const cleanTeams = sanitizeParticipants(tiedTeams);
+  if (cleanTeams.length < 2) return [];
+
+  const tieBreakGroupId =
+    options?.tieBreakGroupId ||
+    `tb_${cleanTeams
+      .map((t) => t.id)
+      .sort()
+      .join('_')}`;
+  const tieBreakRound = options?.tieBreakRound || 1;
+  const startNo = options?.startingMatchNumber || 1;
+
+  const generated = generateRoundRobinMatches(cleanTeams, config, {
+    doubleRound: format === 'two_match',
+    stage: 'tiebreak',
+    tieBreakGroupId,
+    tieBreakRound,
+    codePrefix: 'TB',
+    startingMatchNumber: startNo,
+    startingSlotOffset: 0,
+  });
+
+  // Never include BYE rows inside Tie-Break match lists (e.g., 3-team round robin has 3 real matches, omit BYE rows)
+  let seq = startNo;
+  return generated
+    .filter((m) => !m.isBye)
+    .map((m, idx) => {
+      const num = seq++;
+      return {
+        ...m,
+        matchNumber: num,
+        matchCode: `TB${String(num).padStart(2, '0')}`,
+        roundNumber: tieBreakRound,
+        roundLabel: `Qualification Tie-Break · Round ${tieBreakRound}${
+          generated.filter((x) => !x.isBye).length > 1 ? ` (Match ${idx + 1})` : ''
+        }`,
+      };
+    });
+}
+
+/**
+ * Analyzes Top-4 Qualification and detects any equal-points ties that affect
+ * Top-4 qualification or Qualifier 1 vs Eliminator seeding.
+ * Never randomly selects qualifiers or eliminates anyone silently when a tie affects Top 4.
+ */
+export function analyzeTop4Qualification(
+  teams: TournamentTeam[],
+  leagueMatches: FixtureMatch[],
+  tieBreakMatches: FixtureMatch[],
+  config: FixtureConfig,
+  options?: {
+    leagueCompletedConfirmed?: boolean;
+    countTieBreakInLeague?: boolean;
+    top4Finalized?: boolean;
+  }
+): Top4QualificationAnalysis {
+  const playableLeague = leagueMatches.filter((m) => !m.isBye);
+  const completedLeague = playableLeague.filter((m) => m.status === 'Completed');
+  const allLeagueCompleted =
+    playableLeague.length > 0 && completedLeague.length === playableLeague.length;
+
+  const leagueReadyForQualification =
+    allLeagueCompleted || Boolean(options?.leagueCompletedConfirmed);
+
+  const leagueOnlyStandings = computePointsTable(teams, leagueMatches, config, {});
+  const baseStandings = options?.countTieBreakInLeague
+    ? computePointsTable(teams, leagueMatches, config, { tieBreakMatches })
+    : leagueOnlyStandings;
+
+  // Mathematical Top-4 reachability per participant based on remaining regular league fixtures
+  const remainingByTeam = new Map<string, number>();
+  playableLeague.forEach((m) => {
+    if (m.status === 'Completed' || m.status === 'Cancelled') return;
+    if (m.homeTeamId) {
+      remainingByTeam.set(m.homeTeamId, (remainingByTeam.get(m.homeTeamId) || 0) + 1);
+    }
+    if (m.awayTeamId) {
+      remainingByTeam.set(m.awayTeamId, (remainingByTeam.get(m.awayTeamId) || 0) + 1);
+    }
+  });
+
+  const maxWinGain = Math.max(
+    config.pointRules.win,
+    config.pointRules.draw,
+    config.pointRules.loss
+  );
+  const minPointGain = Math.min(
+    config.pointRules.win,
+    config.pointRules.draw,
+    config.pointRules.loss
+  );
+
+  const mathMeta = baseStandings.map((row) => {
+    const remainingMatches = remainingByTeam.get(row.teamId) || 0;
+    const maxPossiblePoints = Number(
+      (row.points + remainingMatches * maxWinGain).toFixed(2)
+    );
+    const minGuaranteedPoints = Number(
+      (row.points + remainingMatches * minPointGain).toFixed(2)
+    );
+    return {
+      teamId: row.teamId,
+      remainingMatches,
+      maxPossiblePoints,
+      minGuaranteedPoints,
+    };
+  });
+
+  const mathById = new Map<
+    string,
+    {
+      remainingMatches: number;
+      maxPossiblePoints: number;
+      minGuaranteedPoints: number;
+      canMathematicallyReachTop4: boolean;
+    }
+  >();
+
+  mathMeta.forEach((item, idx) => {
+    const strictlyAheadCount = mathMeta.filter(
+      (other, oIdx) => oIdx !== idx && other.minGuaranteedPoints > item.maxPossiblePoints
+    ).length;
+    const canMathematicallyReachTop4 =
+      baseStandings.length < 4 ? true : strictlyAheadCount < 4;
+    mathById.set(item.teamId, {
+      ...item,
+      canMathematicallyReachTop4,
+    });
+  });
+
+  const enrichedLeagueStandings = leagueOnlyStandings.map((r) => {
+    const mm = mathById.get(r.teamId);
+    return mm ? { ...r, ...mm } : r;
+  });
+
+  const finalStandings = baseStandings.map((r) => {
+    const mm = mathById.get(r.teamId);
+    return mm ? { ...r, ...mm } : { ...r };
+  });
+
+  // Group teams by identical regular league points (descending order)
+  const bands: Array<{
+    points: number;
+    rankStart: number;
+    rankEnd: number;
+    rows: PointsRow[];
+  }> = [];
+
+  enrichedLeagueStandings.forEach((row, idx) => {
+    const rank = idx + 1;
+    const prev = bands[bands.length - 1];
+    if (prev && prev.points === row.points) {
+      prev.rows.push(row);
+      prev.rankEnd = rank;
+    } else {
+      bands.push({
+        points: row.points,
+        rankStart: rank,
+        rankEnd: rank,
+        rows: [row],
+      });
+    }
+  });
+
+  const tieGroups: QualificationTieGroup[] = [];
+
+  bands.forEach((band) => {
+    if (band.rows.length < 2) return;
+
+    // Boundary-Only Rule: only trigger when equal points cross Top 4 cutline (#4/#5)
+    // or Qualifier 1 vs Eliminator seeding boundary (#2/#3).
+    const affectsCutline = band.rankStart <= 4 && band.rankEnd > 4;
+    const affectsSeedingBoundary = band.rankStart <= 2 && band.rankEnd > 2;
+    if (!affectsCutline && !affectsSeedingBoundary) return;
+
+    // Strictly exclude mathematically eliminated participants from tie-break play-offs
+    const eligibleRows = band.rows.filter(
+      (r) => r.canMathematicallyReachTop4 !== false
+    );
+    if (eligibleRows.length < 2) return;
+
+    const eligibleTeamIds = new Set(eligibleRows.map((r) => r.teamId));
+    const groupId = `tb_${band.points}_${eligibleRows
+      .map((r) => r.teamId)
+      .sort()
+      .join('_')}`;
+
+    const groupTeams: TournamentTeam[] = eligibleRows.map((r, i) => ({
+      id: r.teamId,
+      name: r.teamName,
+      seed: i + 1,
+      logoUrl: r.logoUrl,
+      groupId: r.groupId,
+    }));
+
+    const groupMatches = tieBreakMatches.filter(
+      (m) =>
+        !m.isBye &&
+        m.stage === 'tiebreak' &&
+        (m.tieBreakGroupId === groupId ||
+          (m.homeTeamId &&
+            m.awayTeamId &&
+            eligibleTeamIds.has(m.homeTeamId) &&
+            eligibleTeamIds.has(m.awayTeamId)))
+    );
+
+    const miniStandings = computePointsTable(groupTeams, groupMatches, config, {});
+    const miniById = new Map(miniStandings.map((ms) => [ms.teamId, ms]));
+
+    // Attach tie-break stats onto standings rows for display transparency
+    finalStandings.forEach((target) => {
+      if (!eligibleTeamIds.has(target.teamId)) return;
+      const ms = miniById.get(target.teamId);
+      if (ms) {
+        target.tieBreakPlayed = ms.played;
+        target.tieBreakPoints = ms.points;
+        target.tieBreakDiff = ms.gd;
+      }
+    });
+
+    const latestRound = Math.max(
+      0,
+      ...groupMatches.map((m) => m.tieBreakRound || m.roundNumber || 1)
+    );
+
+    let status: TieBreakGroupStatus = 'needs_matches';
+    if (groupMatches.length > 0) {
+      const allDone = groupMatches.every((m) => m.status === 'Completed');
+      if (!allDone) {
+        status = 'in_progress';
+      } else {
+        // Check if tie-break standings unambiguously break critical boundaries
+        let boundaryStillTied = false;
+        const criticalSplitIndices: number[] = [];
+        if (affectsCutline) criticalSplitIndices.push(4 - band.rankStart);
+        if (affectsSeedingBoundary) criticalSplitIndices.push(2 - band.rankStart);
+
+        criticalSplitIndices.forEach((splitIdx) => {
+          if (splitIdx >= 0 && splitIdx < miniStandings.length - 1) {
+            const upper = miniStandings[splitIdx];
+            const lower = miniStandings[splitIdx + 1];
+            const h2h = computeHeadToHeadScore(
+              upper.teamId,
+              lower.teamId,
+              groupMatches,
+              config.pointRules.win,
+              config.pointRules.draw,
+              config.pointRules.loss
+            );
+            const sameTbPts = upper.points === lower.points;
+            const sameTbDiff = upper.gd === lower.gd;
+            const sameTbFor = upper.gf === lower.gf;
+            const sameH2H = h2h.ptsA === h2h.ptsB && h2h.diffA === h2h.diffB;
+            if (sameTbPts && sameTbDiff && sameTbFor && sameH2H) {
+              boundaryStillTied = true;
+            }
+          }
+        });
+
+        status = boundaryStillTied ? 'still_tied' : 'resolved';
+      }
+    }
+
+    // Apply miniStandings ordering inside finalStandings for the eligible tied slots
+    // (when tie-break points aren't already merged directly into league points)
+    if (
+      !options?.countTieBreakInLeague &&
+      groupMatches.some((m) => m.status === 'Completed')
+    ) {
+      const orderedGroupRows = miniStandings
+        .map((ms) => finalStandings.find((fs) => fs.teamId === ms.teamId)!)
+        .filter(Boolean);
+      const targetIndices: number[] = [];
+      finalStandings.forEach((fs, idx) => {
+        if (eligibleTeamIds.has(fs.teamId)) targetIndices.push(idx);
+      });
+      if (orderedGroupRows.length === targetIndices.length) {
+        targetIndices.forEach((fsIdx, k) => {
+          finalStandings[fsIdx] = orderedGroupRows[k];
+        });
+      }
+    }
+
+    const reasonParts: string[] = [];
+    if (affectsCutline) reasonParts.push('Top 4 Qualification Cutline');
+    if (affectsSeedingBoundary) reasonParts.push('Qualifier 1 vs Eliminator Seeding');
+
+    tieGroups.push({
+      id: groupId,
+      points: band.points,
+      rankStart: band.rankStart,
+      rankEnd: band.rankStart + eligibleRows.length - 1,
+      affectsCutline,
+      affectsSeedingBoundary,
+      reason: reasonParts.join(' & '),
+      teams: eligibleRows,
+      matches: groupMatches,
+      miniStandings,
+      status,
+      latestRound,
+    });
+  });
+
+  // Only block qualification if league stage is completed (or confirmed) OR active unresolved tie-break matches exist
+  const blockingTieGroups = tieGroups.filter((tg) => {
+    if (tg.status === 'resolved') return false;
+    if (tg.matches.length > 0) return true;
+    return leagueReadyForQualification;
+  });
+
+  const hasBlockingTie = blockingTieGroups.length > 0;
+  const blockedTeamIds = new Set<string>();
+  blockingTieGroups.forEach((tg) =>
+    tg.teams.forEach((t) => blockedTeamIds.add(t.teamId))
+  );
+
+  const annotatedStandings = finalStandings.map((row, idx) => {
+    const pos = idx + 1;
+    const isBlocked = blockedTeamIds.has(row.teamId);
+
+    let qualificationLabel: string | undefined;
+    let qualificationStatus: PointsRow['qualificationStatus'] = 'pending';
+
+    if (isBlocked) {
+      qualificationLabel = 'TIE-BREAK REQUIRED';
+      qualificationStatus = 'tiebreak_required';
+    } else if (pos <= 2) {
+      qualificationLabel =
+        pos === 1 ? '1st — QUALIFIER 1' : '2nd — QUALIFIER 1';
+      qualificationStatus = 'qualified_q1';
+    } else if (pos <= 4) {
+      qualificationLabel =
+        pos === 3 ? '3rd — ELIMINATOR' : '4th — ELIMINATOR';
+      qualificationStatus = 'qualified_elim';
+    } else if (row.canMathematicallyReachTop4 === false || leagueReadyForQualification) {
+      qualificationStatus = 'eliminated';
+      qualificationLabel = 'ELIMINATED';
+    } else {
+      qualificationStatus = 'pending';
+    }
+
+    return {
+      ...row,
+      position: pos,
+      qualified: !isBlocked && pos <= 4,
+      qualificationLabel,
+      qualificationStatus,
+    };
+  });
+
+  const canFinalizeTop4 =
+    annotatedStandings.length >= 4 &&
+    leagueReadyForQualification &&
+    !hasBlockingTie;
+
+  return {
+    allLeagueCompleted,
+    playableLeagueCount: playableLeague.length,
+    completedLeagueCount: completedLeague.length,
+    standings: annotatedStandings,
+    tieGroups,
+    blockingTieGroups,
+    hasBlockingTie,
+    canFinalizeTop4,
+    top4Finalized: Boolean(options?.top4Finalized) && !hasBlockingTie,
+    orderedTop4:
+      annotatedStandings.length >= 4 && !hasBlockingTie
+        ? annotatedStandings.slice(0, 4)
+        : [],
+  };
 }
 
 /**
@@ -448,9 +976,10 @@ function nextPowerOfTwo(n: number): number {
 }
 
 export function generateSingleEliminationBracket(
-  teams: TournamentTeam[],
+  rawTeams: TournamentTeam[],
   config: FixtureConfig
 ): FixtureMatch[] {
+  const teams = sanitizeParticipants(rawTeams);
   if (teams.length < 2) return [];
 
   const bracketSize = nextPowerOfTwo(teams.length);
@@ -617,13 +1146,11 @@ export function generateSingleEliminationBracket(
  * - Grand Final (WB Champion vs LB Champion)
  */
 export function generateDoubleEliminationBracket(
-  teams: TournamentTeam[],
+  rawTeams: TournamentTeam[],
   config: FixtureConfig
 ): FixtureMatch[] {
+  const teams = sanitizeParticipants(rawTeams);
   if (teams.length < 2) return [];
-  if (teams.length < 4) {
-    // Double elimination requires at least 4 slots to form meaningful WB + LB; pad to 4
-  }
 
   const bracketSize = Math.max(4, nextPowerOfTwo(teams.length));
   const wbRoundCount = Math.log2(bracketSize);
@@ -1443,6 +1970,21 @@ export function computeTournamentProgress(workspace: TournamentWorkspace): {
     playableLeague.length > 0 && completedLeague.length === playableLeague.length;
   const leagueDone = workspace.leagueCompletedConfirmed || allLeaguePlayed;
 
+  const analysis =
+    workspace.groups.length === 0 && workspace.teams.length >= 4
+      ? analyzeTop4Qualification(
+          workspace.teams,
+          workspace.leagueMatches,
+          workspace.tieBreakMatches || [],
+          workspace.config,
+          {
+            leagueCompletedConfirmed: workspace.leagueCompletedConfirmed,
+            countTieBreakInLeague: workspace.countTieBreakInLeague,
+            top4Finalized: workspace.top4Finalized,
+          }
+        )
+      : null;
+
   const q1 = workspace.knockoutMatches.find((m) => m.id === 'ecc_q1');
   const elim = workspace.knockoutMatches.find((m) => m.id === 'ecc_elim');
   const q2 = workspace.knockoutMatches.find((m) => m.id === 'ecc_q2');
@@ -1453,9 +1995,14 @@ export function computeTournamentProgress(workspace: TournamentWorkspace): {
     );
 
   const hasTop4Playoff = Boolean(q1 && elim && q2 && gf);
+  const hasBlockingTie = Boolean(analysis?.hasBlockingTie);
   const top4Qualified =
-    (workspace.leagueCompletedConfirmed && workspace.knockoutMatches.length > 0) ||
-    hasTop4Playoff;
+    !hasBlockingTie &&
+    Boolean(
+      workspace.top4Finalized ||
+        (workspace.leagueCompletedConfirmed && workspace.knockoutMatches.length > 0) ||
+        hasTop4Playoff
+    );
 
   const q1Done = Boolean(q1 && q1.status === 'Completed' && q1.winnerTeamId);
   const elimDone = Boolean(elim && elim.status === 'Completed' && elim.winnerTeamId);
@@ -1494,8 +2041,20 @@ export function computeTournamentProgress(workspace: TournamentWorkspace): {
     {
       id: 'top4_qualified',
       label: 'Top 4 Qualified',
-      state: top4Qualified ? 'completed' : leagueDone ? 'active' : 'pending',
-      detail: top4Qualified ? 'Top 4 Locked' : 'Awaiting Confirmation',
+      state: hasBlockingTie
+        ? 'active'
+        : top4Qualified
+        ? 'completed'
+        : leagueDone
+        ? 'active'
+        : 'pending',
+      detail: hasBlockingTie
+        ? `Tie-Break Required (${analysis?.blockingTieGroups[0]?.teams.length || 2} tied)`
+        : top4Qualified
+        ? 'Top 4 Locked'
+        : leagueDone
+        ? 'Ready to Finalize'
+        : 'Awaiting League',
     },
     {
       id: 'qualifier_1',
@@ -1531,3 +2090,201 @@ export function computeTournamentProgress(workspace: TournamentWorkspace): {
 
   return { steps, championName, runnerUpName };
 }
+
+/**
+ * Automatic Boundary-Only Top-4 Progression Engine:
+ * Runs when regular league fixtures are completed (or confirmed):
+ * 1. Detects equal-point ties strictly affecting the Top 4 cutline or Q1/Elim seeding
+ *    (excluding mathematically eliminated contenders).
+ * 2. Automatically generates Tie-Break matches (or next round if still tied).
+ * 3. Once settled with no blocking ties, automatically finalizes Top 4 and generates
+ *    the ECC Top 4 Playoff Bracket without overwriting already-played knockout matches.
+ */
+export function reconcileTournamentProgression(
+  workspace: TournamentWorkspace,
+  options?: {
+    autoGenerateTieBreak?: boolean;
+    autoCreateKnockout?: boolean;
+  }
+): {
+  workspace: TournamentWorkspace;
+  autoGeneratedTieBreak: boolean;
+  autoGeneratedRound: number | null;
+  autoFinalizedTop4: boolean;
+  autoGeneratedKnockout: boolean;
+} {
+  const noChange = {
+    workspace,
+    autoGeneratedTieBreak: false,
+    autoGeneratedRound: null,
+    autoFinalizedTop4: false,
+    autoGeneratedKnockout: false,
+  };
+
+  if (workspace.teams.length < 4 || workspace.groups.length > 0) {
+    return noChange;
+  }
+
+  const playableLeague = workspace.leagueMatches.filter((m) => !m.isBye);
+  if (playableLeague.length === 0) {
+    return noChange;
+  }
+
+  const allLeagueCompleted = playableLeague.every((m) => m.status === 'Completed');
+  const leagueReady = allLeagueCompleted || workspace.leagueCompletedConfirmed;
+
+  if (!leagueReady) {
+    if (!workspace.top4Finalized) return noChange;
+    return {
+      ...noChange,
+      workspace: {
+        ...workspace,
+        top4Finalized: false,
+      },
+    };
+  }
+
+  const format: TieBreakPlayoffFormat = workspace.tieBreakFormat || 'single';
+  const analysis = analyzeTop4Qualification(
+    workspace.teams,
+    workspace.leagueMatches,
+    workspace.tieBreakMatches || [],
+    workspace.config,
+    {
+      leagueCompletedConfirmed: leagueReady,
+      countTieBreakInLeague: workspace.countTieBreakInLeague,
+      top4Finalized: workspace.top4Finalized,
+    }
+  );
+
+  const hasPlayedKnockout = workspace.knockoutMatches.some(
+    (m) =>
+      !m.isBye &&
+      (m.status === 'Completed' || m.homeScore !== null || m.awayScore !== null)
+  );
+
+  if (analysis.hasBlockingTie) {
+    let nextTieBreakMatches = [...(workspace.tieBreakMatches || [])];
+    let autoGeneratedTieBreak = false;
+    let autoGeneratedRound: number | null = null;
+
+    if (options?.autoGenerateTieBreak !== false) {
+      analysis.blockingTieGroups.forEach((tg) => {
+        if (tg.status !== 'needs_matches' && tg.status !== 'still_tied') return;
+        const eligible = tg.teams.filter(
+          (r) => r.canMathematicallyReachTop4 !== false
+        );
+        if (eligible.length < 2) return;
+
+        const nextRound =
+          tg.status === 'still_tied' ? (tg.latestRound || 1) + 1 : 1;
+        const existingMax = Math.max(
+          0,
+          ...nextTieBreakMatches.map((m) => m.matchNumber)
+        );
+        const groupTeams: TournamentTeam[] = eligible.map((r, i) => ({
+          id: r.teamId,
+          name: r.teamName,
+          logoUrl: r.logoUrl,
+          seed: i + 1,
+          groupId: r.groupId,
+        }));
+
+        const generated = generateTieBreakMatches(groupTeams, format, workspace.config, {
+          tieBreakGroupId: tg.id,
+          tieBreakRound: nextRound,
+          startingMatchNumber: existingMax + 1,
+        });
+
+        if (generated.length > 0) {
+          nextTieBreakMatches = [...nextTieBreakMatches, ...generated];
+          autoGeneratedTieBreak = true;
+          autoGeneratedRound = nextRound;
+        }
+      });
+    }
+
+    // Clear stale unplayed Top 4 playoff bracket if a newly opened boundary tie blocks it
+    const shouldClearStalePlayoff =
+      !hasPlayedKnockout &&
+      workspace.knockoutFormat === 'top4_playoff' &&
+      workspace.knockoutMatches.length > 0;
+
+    return {
+      workspace: {
+        ...workspace,
+        leagueCompletedConfirmed: leagueReady,
+        top4Finalized: false,
+        tieBreakMatches: nextTieBreakMatches,
+        knockoutMatches: shouldClearStalePlayoff ? [] : workspace.knockoutMatches,
+        updatedAt: new Date().toISOString(),
+      },
+      autoGeneratedTieBreak,
+      autoGeneratedRound,
+      autoFinalizedTop4: false,
+      autoGeneratedKnockout: false,
+    };
+  }
+
+  // Qualification is completely settled — confirm Top 4 & auto-generate ECC Top 4 Playoff
+  if (analysis.orderedTop4.length >= 4) {
+    const orderedTop4Teams: TournamentTeam[] = analysis.orderedTop4.map((r, idx) => ({
+      id: r.teamId,
+      name: r.teamName,
+      logoUrl: r.logoUrl,
+      seed: idx + 1,
+    }));
+
+    const wasFinalized = Boolean(workspace.top4Finalized);
+    let nextKnockoutMatches = workspace.knockoutMatches;
+    let nextKnockoutFormat = workspace.knockoutFormat;
+    let nextKnockoutSourceLabel = workspace.knockoutSourceLabel;
+    let autoGeneratedKnockout = false;
+
+    if (options?.autoCreateKnockout !== false && !hasPlayedKnockout) {
+      const q1 = workspace.knockoutMatches.find((m) => m.id === 'ecc_q1');
+      const elim = workspace.knockoutMatches.find((m) => m.id === 'ecc_elim');
+      const sameSeededTop4 = Boolean(
+        q1 &&
+          elim &&
+          q1.homeTeamId === orderedTop4Teams[0].id &&
+          q1.awayTeamId === orderedTop4Teams[1].id &&
+          elim.homeTeamId === orderedTop4Teams[2].id &&
+          elim.awayTeamId === orderedTop4Teams[3].id
+      );
+
+      if (
+        workspace.knockoutMatches.length === 0 ||
+        (workspace.knockoutFormat === 'top4_playoff' && !sameSeededTop4)
+      ) {
+        nextKnockoutMatches = generateTop4PlayoffBracket(
+          orderedTop4Teams,
+          workspace.config
+        );
+        nextKnockoutFormat = 'top4_playoff';
+        nextKnockoutSourceLabel =
+          'ECC Top 4 Playoff (Auto-Confirmed League Standings)';
+        autoGeneratedKnockout = true;
+      }
+    }
+
+    return {
+      workspace: {
+        ...workspace,
+        leagueCompletedConfirmed: true,
+        top4Finalized: true,
+        knockoutMatches: nextKnockoutMatches,
+        knockoutFormat: nextKnockoutFormat,
+        knockoutSourceLabel: nextKnockoutSourceLabel,
+        updatedAt: new Date().toISOString(),
+      },
+      autoGeneratedTieBreak: false,
+      autoGeneratedRound: null,
+      autoFinalizedTop4: !wasFinalized,
+      autoGeneratedKnockout,
+    };
+  }
+
+  return noChange;
+}
+

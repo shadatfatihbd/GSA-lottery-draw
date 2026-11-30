@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { getEffectiveStatLabels } from '../constants/gamePresets';
 import {
   FixtureConfig,
   FixtureMatch,
@@ -199,7 +200,17 @@ export function exportPointsTablePdf(config: FixtureConfig, tables: NamedPointsT
   const contentW = pageW - margin * 2;
   const maxY = pageH - 22;
 
-  const meta = `Sport: ${config.sportName}  |  Win: ${config.pointRules.win} pts  |  Draw: ${config.pointRules.draw} pt  |  Loss: ${config.pointRules.loss} pts`;
+  const statLabels = getEffectiveStatLabels(
+    config.sportName,
+    config.gamePresetId,
+    config.statLabels
+  );
+  const participantHeader = config.participantMode === 'players' ? 'PLAYER' : 'TEAM';
+  const allowDraws = config.allowDraws !== false;
+
+  const meta = allowDraws
+    ? `Sport: ${config.sportName}  |  Win: ${config.pointRules.win} pts  |  Draw: ${config.pointRules.draw} pt  |  Loss: ${config.pointRules.loss} pts`
+    : `Sport: ${config.sportName}  |  Win: ${config.pointRules.win} pts  |  Loss: ${config.pointRules.loss} pts (No Draws)`;
   drawPdfBanner(doc, pageW, margin, config.tournamentName, 'Official Points Table Standings', meta);
 
   let y = 46;
@@ -220,14 +231,14 @@ export function exportPointsTablePdf(config: FixtureConfig, tables: NamedPointsT
 
     const cols = [
       { label: 'POS', w: 11, align: 'left' as const },
-      { label: 'TEAM', w: 66, align: 'left' as const },
+      { label: participantHeader, w: 66, align: 'left' as const },
       { label: 'MP', w: 12, align: 'right' as const },
       { label: 'W', w: 12, align: 'right' as const },
       { label: 'D', w: 12, align: 'right' as const },
       { label: 'L', w: 12, align: 'right' as const },
-      { label: 'GF', w: 13, align: 'right' as const },
-      { label: 'GA', w: 13, align: 'right' as const },
-      { label: 'GD', w: 15, align: 'right' as const },
+      { label: statLabels.forShort, w: 13, align: 'right' as const },
+      { label: statLabels.againstShort, w: 13, align: 'right' as const },
+      { label: statLabels.diffShort, w: 15, align: 'right' as const },
       { label: 'PTS', w: 16, align: 'right' as const },
     ];
 
@@ -326,7 +337,16 @@ export function exportPointsTablePng(config: FixtureConfig, tables: NamedPointsT
   ctx.lineWidth = 3;
   ctx.strokeRect(24, 24, width - 48, height - 48);
 
-  const meta = `SPORT: ${config.sportName.toUpperCase()}   ·   WIN: ${config.pointRules.win}   ·   DRAW: ${config.pointRules.draw}   ·   LOSS: ${config.pointRules.loss}`;
+  const statLabels = getEffectiveStatLabels(
+    config.sportName,
+    config.gamePresetId,
+    config.statLabels
+  );
+  const participantHeader = config.participantMode === 'players' ? 'PLAYER' : 'TEAM';
+  const allowDraws = config.allowDraws !== false;
+  const meta = allowDraws
+    ? `SPORT: ${config.sportName.toUpperCase()}   ·   WIN: ${config.pointRules.win}   ·   DRAW: ${config.pointRules.draw}   ·   LOSS: ${config.pointRules.loss}`
+    : `SPORT: ${config.sportName.toUpperCase()}   ·   WIN: ${config.pointRules.win}   ·   LOSS: ${config.pointRules.loss}   ·   DRAWLESS`;
   drawCanvasHeader(
     ctx,
     width,
@@ -340,7 +360,18 @@ export function exportPointsTablePng(config: FixtureConfig, tables: NamedPointsT
 
   let y = headerH + 45;
   const colOffsets = [30, 120, 860, 990, 1120, 1250, 1380, 1520, 1660, 1840, 2000];
-  const colLabels = ['POS', 'TEAM', 'MP', 'W', 'D', 'L', 'GF', 'GA', 'GD', 'PTS'];
+  const colLabels = [
+    'POS',
+    participantHeader,
+    'MP',
+    'W',
+    'D',
+    'L',
+    statLabels.forShort,
+    statLabels.againstShort,
+    statLabels.diffShort,
+    'PTS',
+  ];
 
   tables.forEach((table) => {
     ctx.textAlign = 'left';
@@ -416,6 +447,12 @@ export function formatPointsTableText(
   config: FixtureConfig,
   tables: NamedPointsTable[]
 ): string {
+  const statLabels = getEffectiveStatLabels(
+    config.sportName,
+    config.gamePresetId,
+    config.statLabels
+  );
+  const participantHeader = config.participantMode === 'players' ? 'PLAYER' : 'TEAM';
   const lines: string[] = [
     `*${config.tournamentName.toUpperCase()} — POINTS TABLE*`,
     `Sport: ${config.sportName}`,
@@ -424,7 +461,9 @@ export function formatPointsTableText(
 
   tables.forEach((table) => {
     lines.push(`*${table.title}*`);
-    lines.push('POS | TEAM | MP | W | D | L | GF | GA | GD | PTS');
+    lines.push(
+      `POS | ${participantHeader} | MP | W | D | L | ${statLabels.forShort} | ${statLabels.againstShort} | ${statLabels.diffShort} | PTS`
+    );
     table.rows.forEach((r) => {
       const gd = r.gd > 0 ? `+${r.gd}` : String(r.gd);
       const q = r.qualified ? ' [Q]' : '';
@@ -1355,6 +1394,11 @@ export function exportTournamentSummaryPdf(
 
   // Standings Snapshot
   if (tables.length > 0 && tables[0].rows.length > 0) {
+    const statLabels = getEffectiveStatLabels(
+      workspace.config.sportName,
+      workspace.config.gamePresetId,
+      workspace.config.statLabels
+    );
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(15, 23, 42);
@@ -1370,7 +1414,7 @@ export function exportTournamentSummaryPdf(
       doc.setTextColor(15, 23, 42);
       doc.text(`${r.position}. ${r.teamName}`, margin + 4, y + 4.8);
       doc.text(
-        `MP ${r.played}  |  W ${r.wins}  D ${r.draws}  L ${r.losses}  |  GD ${r.gd}  |  PTS ${r.points}`,
+        `MP ${r.played}  |  W ${r.wins}  D ${r.draws}  L ${r.losses}  |  ${statLabels.diffShort} ${r.gd}  |  PTS ${r.points}`,
         margin + contentW - 4,
         y + 4.8,
         { align: 'right' }

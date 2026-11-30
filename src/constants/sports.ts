@@ -4,6 +4,9 @@ export const SPORT_CATEGORIES: SportCategory[] = [
   'Football',
   'Cricket',
   'Badminton',
+  'eSports Ludo',
+  'Carrom',
+  'Chess',
   'Esports',
   'Other',
 ];
